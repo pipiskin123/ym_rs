@@ -98,6 +98,8 @@
       <label>Шаг перемотки <select id="step"><option value="5">5 с</option><option value="10">10 с</option><option value="15">15 с</option><option value="30">30 с</option></select></label>
       <label>Анимация обложки <select id="coverAnim"><option value="theme">Как в стиле</option><option value="spin">Пластинка</option><option value="pulse">Пульс</option><option value="float">Парение</option><option value="swing">Качание</option></select></label>
       <label>Размер субтитров <input type="range" id="lyricSize" min="18" max="44"></label>
+      <label>Сдвиг субтитров <output id="lyricShiftValue"></output><input type="range" id="lyricShift" min="-1.5" max="1.5" step="0.1" value="0"></label>
+      <p class="hint">Если слова подсвечиваются раньше голоса, двигайте влево, если позже — вправо.</p>
       <label>Анимация субтитров <select id="lyricAnim"><option value="karaoke">Караоке — подсветка слов</option><option value="rise">Плавное появление</option><option value="slide">Сдвиг и появление</option><option value="glow">Неоновое свечение</option><option value="none">Без анимации</option></select></label>
       <small>Клавиши: пробел — пауза, ← → — перемотка, Shift+← → — треки, ↑ ↓ — громкость, M — без звука, 0–9 — прыжок по треку.</small>
     </section>
@@ -111,7 +113,7 @@
 <footer>
   <div class="track"><img id="cover" alt="" hidden><span id="now">—</span><button id="like" title="Нравится">♡</button><button id="dislike" title="Не нравится">✕</button></div>
   <div class="center">
-    <div class="keys"><button id="shuffle" title="Перемешать">⇄</button><button id="prev" title="Предыдущий (Shift+←)">⏮</button><button id="back" title="Назад (←)"></button><button id="toggle" title="Пауза (пробел)">⏯</button><button id="fwd" title="Вперёд (→)"></button><button id="next" title="Следующий (Shift+→)">⏭</button><button id="repeat" title="Повтор">↻</button></div>
+    <div class="keys"><button id="shuffle" title="Перемешать">⇄</button><button id="prev" title="Предыдущий (Shift+←)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2.6v14H6zM19 5.2v13.6L9.6 12z"/></svg></button><button id="back" title="Назад (←)"></button><button id="toggle" title="Пауза (пробел)" data-paused="true"><svg class="ic i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg><svg class="ic i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6L19 12z"/></svg></button><button id="fwd" title="Вперёд (→)"></button><button id="next" title="Следующий (Shift+→)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 5H18v14h-2.6zM5 5.2 14.4 12 5 18.8z"/></svg></button><button id="repeat" title="Повтор">↻</button></div>
     <div class="line-seek"><span id="time">0:00</span><div id="seekBox"><input id="seek" type="range" min="0" max="1" step="0.1" value="0"><output id="tip" hidden></output></div><span id="duration">0:00</span></div>
   </div>
   <div class="side"><button id="lyricsButton">Субтитры</button><input id="volume" type="range" min="0" max="1" step="0.01" value="0.8" title="Громкость (↑ ↓)"></div>

@@ -36,10 +36,11 @@ body.stage #stageClose { display: block; }
 
 body.stage #lyrics { grid-column: 2; height: 100%; min-height: 0; padding: 32vh 12px 50vh; text-align: left; -webkit-mask-image: linear-gradient(transparent, #000 18%, #000 80%, transparent); mask-image: linear-gradient(transparent, #000 18%, #000 80%, transparent); }
 body.stage #lyrics p { max-width: none; margin: 0 0 14px; padding: 4px 0; font-size: 1.45em; font-weight: 800; line-height: 1.18; scale: 1; transform-origin: left center; }
-body.stage #lyrics p.timed { opacity: .3; filter: blur(3px); transition: opacity .35s, filter .35s, scale .35s; }
+body.stage #lyrics { --ink: var(--cloud-1); }
+body.stage #lyrics p.timed { opacity: .3; transition: opacity .35s, scale .35s; }
+body.stage #lyrics p.timed.near { filter: blur(3px); }
 body.stage #lyrics p.timed.next { opacity: .5; filter: blur(1.5px); }
 body.stage #lyrics p.timed.active { opacity: 1; filter: none; scale: 1.06; margin-right: 6%; }
-body.stage #lyrics p.active .word-active { color: var(--cloud-1); }
 body.stage.effects-off #lyrics p.timed:not(.active) { opacity: .28; }
 
 @media (max-width: 899px) {

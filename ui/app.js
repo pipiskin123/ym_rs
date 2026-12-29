@@ -45,6 +45,7 @@ function view(name) {
   ['wave', 'list', 'lyrics'].forEach((id) => { $(id).hidden = id !== name; });
   document.body.classList.toggle('on-wave', name === 'wave');
   document.body.classList.toggle('stage', !android && name === 'lyrics');
+  document.body.classList.toggle('words', android && name === 'lyrics');
   document.dispatchEvent(new Event('viewchange'));
 }
 
@@ -661,6 +662,26 @@ function getSmoothPosition() {
   return lastSyncPos + Math.min(elapsed, 1.25);
 }
 
+// Small differences from the player are eased in, so the words never jerk back and forth.
+function syncClock(actual) {
+  const predicted = getSmoothPosition();
+  const drift = actual - predicted;
+  lastSyncPos = Math.abs(drift) > 0.3 ? actual : predicted + drift * 0.15;
+  lastSyncTime = performance.now();
+}
+
+// Seconds by which the words run ahead (+) or behind (−); set in the settings.
+let lyricShift = 0;
+try { lyricShift = Number(localStorage.getItem('lyricShift')) || 0; } catch {}
+$('lyricShift').value = lyricShift;
+const showShift = () => { $('lyricShiftValue').textContent = `${lyricShift > 0 ? '+' : ''}${lyricShift.toFixed(1)} с`; };
+showShift();
+$('lyricShift').oninput = () => {
+  lyricShift = Number($('lyricShift').value);
+  try { localStorage.setItem('lyricShift', String(lyricShift)); } catch {}
+  showShift();
+};
+
 function centerActiveLyric(node, instant = false) {
   const container = $('lyrics');
   if (!container || !node) return;
@@ -684,36 +705,21 @@ function clearWordStates(words) {
 
 function stopLyricsLoop() {
   if (lyricsTimer) {
-    clearTimeout(lyricsTimer);
+    cancelAnimationFrame(lyricsTimer);
     lyricsTimer = null;
   }
 }
 
+// Redraws every frame while the words are on screen and the track plays.
 function scheduleLyricsTick() {
   stopLyricsLoop();
   if (document.hidden || current !== 'lyrics' || queue[index]?.id !== lyricsFor) return;
-  const paused = $('toggle').dataset.paused === 'true';
-  if (paused || loading || ended) return;
-
-  const nowPos = getSmoothPosition();
-  let nextEdge = nowPos + 0.4;
-
-  const nextLine = lines[activeLine + 1];
-  if (nextLine && nextLine.time !== null) {
-    nextEdge = Math.min(nextEdge, Math.max(nowPos + 0.05, nextLine.time - 0.08));
-  }
-  for (let w = 0; w < activeWords.length; w++) {
-    const { s, e } = activeWords[w];
-    if (s > nowPos + 0.01 && s < nextEdge) nextEdge = s;
-    if (e > nowPos + 0.01 && e < nextEdge) nextEdge = e;
-  }
-
-  const delay = Math.min(400, Math.max(50, Math.round((nextEdge - nowPos) * 1000)));
-  lyricsTimer = setTimeout(() => {
+  if ($('toggle').dataset.paused === 'true' || loading || ended) return;
+  lyricsTimer = requestAnimationFrame(() => {
     lyricsTimer = null;
     highlight(false);
     scheduleLyricsTick();
-  }, delay);
+  });
 }
 
 async function showLyrics() {
@@ -738,11 +744,15 @@ async function showLyrics() {
     const lineStart = line.time ?? 0;
     const lineDur = Math.max(0.5, nextTimed !== undefined ? nextTimed - lineStart : 3.2);
     const rawWords = String(line.text).trim().split(/\s+/).filter(Boolean);
-    const totalChars = rawWords.reduce((s, w) => s + w.length, 0) || 1;
+    // Only lines are timed, so words are estimated: longer by syllables, and a pause after
+    // the line is not counted as singing.
+    const weights = rawWords.map((w) => (w.match(/[аеёиоуыэюяaeiouy]/gi)?.length ?? 0) + 0.35);
+    const total = weights.reduce((sum, w) => sum + w, 0) || 1;
+    const singing = Math.min(lineDur * 0.95, Math.max(1, total * 0.36));
     let cursor = lineStart;
 
     p.replaceChildren(...rawWords.flatMap((word, wordIndex) => {
-      const wDur = lineDur * (word.length / totalChars);
+      const wDur = singing * (weights[wordIndex] / total);
       const span = document.createElement('span');
       span.className = 'lyric-word';
       span.textContent = word;
@@ -754,24 +764,24 @@ async function showLyrics() {
     if (line.time !== null) p.onclick = () => run('seek', { seconds: line.time });
     return p;
   }));
-  lastSyncPos = position;
-  lastSyncTime = performance.now();
   highlight(true);
   scheduleLyricsTick();
 }
 
 function highlight(instant = false) {
   if (current !== 'lyrics' || queue[index]?.id !== lyricsFor) return;
-  const nowPos = getSmoothPosition();
+  const nowPos = getSmoothPosition() + lyricShift;
   const i = lines.findLastIndex((line) => line.time !== null && line.time <= nowPos + 0.12);
   const lyricNodes = $('lyrics').children;
 
-  if (i !== activeLine) {
+  if (i !== activeLine || instant) {
     // Clear stuck word highlights from the previous active line
     clearWordStates(activeWords);
     activeLine = i;
     for (let k = 0; k < lyricNodes.length; k++) {
       const node = lyricNodes[k];
+      // Blur is costly on phones, so only the lines around the current one get it.
+      node.classList.toggle('near', Math.abs(k - Math.max(i, 0)) <= 3);
       if (k === i) {
         node.classList.add('active');
         node.classList.remove('past', 'next');
@@ -811,6 +821,8 @@ $('lyricsButton').onclick = () => {
   if (current === 'lyrics') { stopLyricsLoop(); return view(queue === waveQueue ? 'wave' : 'list'); }
   view('lyrics');
   showLyrics();
+  clearTimeout(statusTimer);
+  pollStatus();
 };
 
 // Equalizer
@@ -863,9 +875,8 @@ async function pollStatus() {
     $('wave').classList.toggle('playing', waving);
     setText($('waveStart'), waving ? '⏸' : '▶');
     if (!loading) {
+      syncClock(now);
       position = now;
-      lastSyncPos = now;
-      lastSyncTime = performance.now();
       ended = finished;
       highlight();
       if (current === 'lyrics' && !lyricsTimer && !paused && !finished) scheduleLyricsTick();
@@ -882,7 +893,7 @@ async function pollStatus() {
   } catch (error) {
     // A transient IPC failure should not stop future status updates.
   } finally {
-    statusTimer = setTimeout(pollStatus, document.hidden ? 2500 : (document.body.classList.contains('low-power') ? 1600 : 1000));
+    statusTimer = setTimeout(pollStatus, document.hidden ? 2500 : (current === 'lyrics' ? 250 : document.body.classList.contains('low-power') ? 1600 : 1000));
   }
 }
 pollStatus();

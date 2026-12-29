@@ -11,7 +11,7 @@
       <div class="np-trace"><canvas id="npPulse"></canvas></div></div></div>
     <div class="np-card">
       <div class="np-head"><div class="np-names"><b id="npTitle"></b><span id="npArtist"></span></div>
-        <button type="button" id="npPrev" title="Предыдущий">⏮</button><button type="button" id="npToggle" title="Пауза (пробел)"></button><button type="button" id="npNext" title="Следующий">⏭</button></div>
+        <button type="button" id="npPrev" title="Предыдущий"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2.6v14H6zM19 5.2v13.6L9.6 12z"/></svg></button><button type="button" id="npToggle" title="Пауза (пробел)"><svg class="ic i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg><svg class="ic i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6L19 12z"/></svg></button><button type="button" id="npNext" title="Следующий"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 5H18v14h-2.6zM5 5.2 14.4 12 5 18.8z"/></svg></button></div>
       <input type="range" id="npSeek" min="0" max="1" step="0.1" value="0">
       <div class="np-times"><span id="npTime">0:00</span><span id="npLeft">-0:00</span></div>
     </div>`;
@@ -174,7 +174,7 @@
     if (!dragging) bar.value = at;
     $('npTime').textContent = clock(at);
     $('npLeft').textContent = `-${clock(Math.max(length - at, 0))}`;
-    $('npToggle').textContent = $('toggle').dataset.paused === 'true' ? '▶' : '⏸';
+    $('npToggle').dataset.paused = $('toggle').dataset.paused;
   }, 200);
 
   document.addEventListener('viewchange', () => {

@@ -231,6 +231,23 @@ html.android #lyrics p { margin: 0 0 18px; padding: 4px 0; font-weight: 700; sca
 html.android #lyrics p.timed { opacity: .34; filter: blur(2.5px); transition: opacity .3s, filter .3s; }
 html.android #lyrics p.timed.next { opacity: .45; filter: blur(1.8px); }
 html.android #lyrics p.timed.active { opacity: 1; filter: none; }
-html.android #lyrics p.active .word-active { color: var(--text); }
 html.android body.effects-off #lyrics p.timed:not(.active), html.android body.low-power #lyrics p.timed:not(.active) { opacity: .28; }
-html.android body[data-lyric-anim] #lyrics p.active .lyric-word { opacity: 1; }
+
+/* Player icons: drawn, so phones do not replace them with emoji. */
+.ic { display: block; width: 22px; height: 22px; margin: auto; fill: currentColor; }
+#toggle .ic { width: 30px; height: 30px; }
+[data-paused="true"] > .i-pause, [data-paused="false"] > .i-play { display: none; }
+/* The step buttons are not shown; the arrow keys still seek. */
+#back, #fwd { display: none; }
+
+/* In the current line: sung words are sharp, the one being sung is highlighted, the rest are blurred. */
+#lyrics p.timed.active .lyric-word { animation: none; opacity: .45; filter: blur(2.5px); transition: filter .18s, opacity .18s, color .18s; }
+#lyrics p.timed.active .sung { opacity: 1; filter: none; }
+#lyrics p.timed.active .word-active { opacity: 1; filter: none; color: var(--ink, var(--accent)); }
+
+/* Android: nothing above the words. */
+html.android body.words :is(header, #loginForm) { display: none; }
+html.android #lyrics p.timed { filter: none; transition: opacity .3s; }
+html.android #lyrics p.timed.near { filter: blur(2.5px); }
+html.android #lyrics p.timed.next { filter: blur(1.8px); }
+html.android #lyrics p.timed.active { filter: none; }
