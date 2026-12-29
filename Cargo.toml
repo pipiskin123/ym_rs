@@ -1,0 +1,31 @@
+[package]
+name = "ym-rs"
+version = "0.6.1"
+edition = "2021"
+
+[lib]
+name = "ym_rs_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rodio = { version = "0.21", default-features = false, features = ["playback", "symphonia-mp3", "symphonia-aac", "symphonia-isomp4"] }
+md5 = "0.7"
+hmac = "0.12"
+sha2 = "0.10"
+base64 = "0.22"
+dirs = "5"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+# Unoptimised audio decoding stutters, so debug builds are optimised too.
+[profile.dev]
+opt-level = 2
+
+[profile.release]
+lto = true
+strip = true

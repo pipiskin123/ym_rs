@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>ym-rs</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="mochy.css">
+<style id="custom"></style>
+</head>
+<body class="on-wave">
+<div id="wallpaper" aria-hidden="true"></div>
+<header>
+  <div id="brand"><i></i>ym-rs</div>
+  <form id="searchForm"><input id="query" placeholder="Поиск треков" autocomplete="off"><button>Найти</button></form>
+  <div id="findIn" title="Искать на другой площадке"><button type="button" data-service="all">Везде</button><button type="button" data-service="audius">Audius</button><button type="button" data-service="spotify">Spotify</button><button type="button" data-service="soundcloud">SoundCloud</button><button type="button" data-service="youtube">YouTube</button><button type="button" data-service="deezer">Deezer</button><button type="button" data-service="apple">Apple Music</button><button type="button" data-service="vk">VK</button></div>
+  <button id="waveButton"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2l2-6 4 13 4-15 3 11 1-3h2"/></svg>Моя волна</button>
+  <button id="likes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20S3.5 15 3.5 9a4.5 4.5 0 0 1 8.5-2 4.5 4.5 0 0 1 8.5 2c0 6-8.5 11-8.5 11Z"/></svg>Мне нравится</button>
+  <button id="chart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>Чарт</button>
+  <button id="playlists"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h10M18 12v6l4-3Z"/></svg>Плейлисты</button>
+  <button id="eqButton"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16M12 4v16M18 4v16M3 9h6M9 15h6M15 8h6"/></svg>Эквалайзер</button>
+  <button id="settingsButton" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M5 19l3-3M16 8l3-3"/></svg>Настройки</button>
+  <div id="me" hidden><b></b><span></span></div>
+</header>
+<div id="loginForm" hidden>
+  <button id="yandexLogin" type="button">Войти через Яндекс (по номеру телефона)</button>
+  <details><summary>Войти по токену</summary>
+    <form id="tokenForm"><input id="token" type="password" placeholder="OAuth-токен"><button>Войти</button></form>
+  </details>
+</div>
+<p id="message"></p>
+<main>
+<section id="wave">
+  <nav id="feed" aria-label="Подборки"></nav>
+  <div id="stage">
+  <canvas id="vibeCanvas" aria-hidden="true"></canvas>
+  <div id="waveOptions">
+    <select id="mood" title="Настроение"><option value="all">Любое настроение</option><option value="active">Бодрое</option><option value="fun">Весёлое</option><option value="calm">Спокойное</option><option value="sad">Грустное</option></select>
+    <select id="diversity" title="Характер"><option value="default">Любой характер</option><option value="favorite">Любимое</option><option value="discover">Незнакомое</option><option value="popular">Популярное</option></select>
+    <select id="language" title="Язык"><option value="any">Любой язык</option><option value="russian">Русский</option><option value="not-russian">Иностранный</option><option value="without-words">Без слов</option></select>
+    <select id="visualizerMode" title="Вариант визуализатора"><option value="classic">Визуализатор: Классический</option><option value="fluid">Визуализатор: Жидкий</option></select>
+  </div>
+  <h1>Моя волна</h1>
+  <button id="waveCover" title="Открыть альбом" hidden><img alt=""></button>
+  <p id="waveTrack">Нажмите ▶, чтобы начать</p>
+  <button id="waveStart" title="Слушать">▶</button>
+  </div>
+</section>
+<div id="list" hidden><div id="head" hidden></div><ol id="tracks"></ol></div>
+<section id="lyrics" hidden></section><aside id="eq" hidden><select id="preset"></select><div id="bands"></div></aside>
+<aside id="settings" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" hidden>
+  <div class="settings-head"><div><small>ПЕРСОНАЛИЗАЦИЯ</small><h2 id="settingsTitle">Настройки</h2></div><button id="closeSettings" type="button" aria-label="Закрыть">✕</button></div>
+  <nav class="settings-tabs"><a href="#appearance">Внешний вид</a><a href="#performance">Производительность</a><a href="#playerSettings">Плеер</a><a href="#searchKeys">Ключи</a><a href="#customCss">CSS</a></nav>
+  <div class="settings-content">
+    <section id="appearance"><h3>Внешний вид</h3>
+      <p class="hint">Дизайн. Все темы работают в обоих.</p>
+      <div class="design-pick"><button type="button" data-design-pick="classic">Классика</button><button type="button" data-design-pick="mochy">Mochy</button></div>
+      <div id="mochyOptions" hidden>
+        <label>Обои <select id="scene"><option value="cover">Обложка трека</option><option value="theme">Цвета темы (живые)</option><option value="sunset">Закат (живые)</option><option value="sea">Море (живые)</option><option value="own">Свой файл</option></select></label>
+        <label>Свои обои: картинка, GIF или видео <input type="file" id="wallFile" accept="image/*,video/mp4,video/webm"></label>
+        <label>Затемнение обоев <input type="range" id="dim" min="0" max="70"></label>
+      </div>
+      <label>Тема <select id="theme"></select></label>
+      <label>Фон <input type="color" data-var="--bg"></label>
+      <label>Панели <input type="color" data-var="--panel"></label>
+      <label>Текст <input type="color" data-var="--text"></label>
+      <label>Акцент <input type="color" data-var="--accent"></label>
+      <label>Волна, цвет 1 <input type="color" data-var="--cloud-1"></label>
+      <label>Волна, цвет 2 <input type="color" data-var="--cloud-2"></label>
+      <label>Скругление <input type="range" min="0" max="24" data-var="--radius" data-unit="px"></label>
+      <button id="reset">Сбросить тему</button>
+      <button id="newTheme">Создать свою тему из текущей</button>
+      <h3>Шрифт и масштаб</h3>
+      <label>Шрифт интерфейса
+        <select id="uiFont">
+          <option value="system">Системный</option>
+          <option value="rounded">Мягкий</option>
+          <option value="mono">Моноширинный</option>
+          <option value="pixel">Пиксельный (Minecraft-style)</option>
+        </select>
+      </label>
+      <label>Масштаб интерфейса <output id="uiScaleValue">100%</output>
+        <input type="range" id="uiScale" min="80" max="140" step="5" value="100">
+      </label>
+      <p class="hint">Масштаб меняет размер всего окна плеера. При нехватке места можно уменьшить его до 80%.</p>
+    </section>
+    <section id="performance"><h3>Производительность</h3>
+      <label class="setting-row">Режим слабого ПК <input type="checkbox" id="lowPower"></label>
+      <p class="hint">Отключает тяжёлые эффекты, снижает частоту обновления интерфейса и уменьшает визуальную нагрузку.</p>
+      <label class="setting-row">Отключить анимации <input type="checkbox" id="motionOff"></label>
+      <label class="setting-row">Убрать размытие и свечение <input type="checkbox" id="effectsOff"></label>
+    </section>
+    <section id="playerSettings"><h3>Плеер</h3>
+      <label>Качество MP3 <select id="audioQuality"><option value="128">128 кбит/с — быстрее и меньше трафика</option><option value="192">192 кбит/с — баланс</option><option value="320">Максимальное (до 320 кбит/с)</option></select></label>
+      <p class="hint">Плеер выберет доступный MP3 не выше выбранного битрейта. Если такого варианта нет, будет выбран ближайший доступный. Качество ниже может немного изменить звучание.</p>
+      <p class="hint">Важно: сейчас используемый аудиодекодер загружает выбранный MP3 в память перед стартом. Настройка битрейта уменьшает объём загрузки, но не включает настоящее потоковое воспроизведение.</p>
+      <label>Шаг перемотки <select id="step"><option value="5">5 с</option><option value="10">10 с</option><option value="15">15 с</option><option value="30">30 с</option></select></label>
+      <label>Анимация обложки <select id="coverAnim"><option value="theme">Как в стиле</option><option value="spin">Пластинка</option><option value="pulse">Пульс</option><option value="float">Парение</option><option value="swing">Качание</option></select></label>
+      <label>Размер субтитров <input type="range" id="lyricSize" min="18" max="44"></label>
+      <label>Анимация субтитров <select id="lyricAnim"><option value="karaoke">Караоке — подсветка слов</option><option value="rise">Плавное появление</option><option value="slide">Сдвиг и появление</option><option value="glow">Неоновое свечение</option><option value="none">Без анимации</option></select></label>
+      <small>Клавиши: пробел — пауза, ← → — перемотка, Shift+← → — треки, ↑ ↓ — громкость, M — без звука, 0–9 — прыжок по треку.</small>
+    </section>
+    <section id="searchKeys"><h3>Ключи поиска</h3><p class="hint">Audius, Deezer и Apple Music ищутся без ключа.</p>
+      <div data-key="spotify"><label><b>Spotify</b><button type="button" data-get>Получить ключ</button></label><p class="hint">Нужен Premium на аккаунте разработчика. Создайте приложение с Web API и скопируйте оба значения.</p><label>Client ID <input type="password" data-part="id" autocomplete="off"></label><label>Client Secret <input type="password" data-part="secret" autocomplete="off"></label><button type="button" data-save>Сохранить</button></div>
+      <div data-key="youtube"><label><b>YouTube</b><button type="button" data-get>Получить ключ</button></label><p class="hint">Включите YouTube Data API v3 и создайте API-ключ в разделе Credentials. Дневной лимит поиска небольшой.</p><label>API-ключ <input type="password" data-part="id" autocomplete="off"></label><button type="button" data-save>Сохранить</button></div>
+    </section>
+    <section id="customCss"><h3>Свой CSS</h3><textarea id="css" rows="7" spellcheck="false" placeholder="Свой CSS"></textarea><button id="saveCss">Сохранить CSS</button></section>
+  </div>
+</aside></main>
+<footer>
+  <div class="track"><img id="cover" alt="" hidden><span id="now">—</span><button id="like" title="Нравится">♡</button><button id="dislike" title="Не нравится">✕</button></div>
+  <div class="center">
+    <div class="keys"><button id="shuffle" title="Перемешать">⇄</button><button id="prev" title="Предыдущий (Shift+←)">⏮</button><button id="back" title="Назад (←)"></button><button id="toggle" title="Пауза (пробел)">⏯</button><button id="fwd" title="Вперёд (→)"></button><button id="next" title="Следующий (Shift+→)">⏭</button><button id="repeat" title="Повтор">↻</button></div>
+    <div class="line-seek"><span id="time">0:00</span><div id="seekBox"><input id="seek" type="range" min="0" max="1" step="0.1" value="0"><output id="tip" hidden></output></div><span id="duration">0:00</span></div>
+  </div>
+  <div class="side"><button id="lyricsButton">Субтитры</button><input id="volume" type="range" min="0" max="1" step="0.01" value="0.8" title="Громкость (↑ ↓)"></div>
+</footer>
+<script src="app.js"></script>
+<script src="settings.js"></script>
+<script src="controls.js"></script>
+<script src="wave.js"></script>
+<script src="mochy.js"></script>
+</body>
+</html>

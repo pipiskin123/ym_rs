@@ -1,0 +1,465 @@
+mod api;
+mod eq;
+mod import;
+#[cfg(target_os = "android")]
+mod mobile;
+mod player;
+mod search;
+mod ytdlp;
+
+use api::{Api, Batch, Page, Playlist, Track};
+use player::Player;
+use std::{fs, io::Write, path::PathBuf, sync::{atomic::{AtomicU64, Ordering}, Mutex, OnceLock}};
+use tauri::{Manager, State};
+#[cfg(desktop)]
+use tauri::{WebviewUrl, WebviewWindowBuilder, WindowEvent};
+
+#[derive(Default)]
+struct App {
+    api: Mutex<Option<Api>>,
+    /// Number of the latest play request, so a slow download cannot replace a newer one.
+    request: AtomicU64,
+}
+
+impl App {
+    fn api(&self) -> Result<Api, String> {
+        self.api.lock().unwrap().clone().ok_or_else(|| "Сначала войдите по токену".into())
+    }
+}
+
+/// Set at startup on Android, where the usual user folders do not exist.
+static CONFIG: OnceLock<PathBuf> = OnceLock::new();
+
+fn config_dir() -> PathBuf {
+    CONFIG.get().cloned().unwrap_or_else(|| dirs::config_dir().unwrap_or_default().join("ym-rs"))
+}
+
+fn write_private(name: &str, text: &str) -> std::io::Result<()> {
+    fs::create_dir_all(config_dir())?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(config_dir().join(name))?.write_all(text.as_bytes())
+}
+
+fn save_token(token: &str) -> std::io::Result<()> {
+    write_private("token", token)
+}
+
+async fn sign_in(app: &App, token: String) -> Result<String, String> {
+    let api = Api::new(token)?;
+    let (_, login) = api.account().await?;
+    *app.api.lock().unwrap() = Some(api);
+    Ok(login)
+}
+
+#[tauri::command]
+async fn login(app: State<'_, App>, token: String) -> Result<String, String> {
+    let token = token.trim().to_string();
+    let name = sign_in(&app, token.clone()).await?;
+    save_token(&token).map_err(|e| e.to_string())?;
+    Ok(name)
+}
+
+/// Public OAuth id of the Yandex Music app, used by open-source clients.
+const AUTH_URL: &str = "https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d";
+
+/// The token arrives in the fragment of the redirect back from Yandex.
+fn token_from(url: &tauri::Url) -> Option<String> {
+    let host = url.host_str()?;
+    if url.scheme() != "https" || !(host == "yandex.ru" || host.ends_with(".yandex.ru")) {
+        return None;
+    }
+    url.fragment()?
+        .split('&')
+        .find_map(|p| p.strip_prefix("access_token="))
+        .filter(|t| !t.is_empty())
+        .map(String::from)
+}
+
+/// Opens Yandex's own sign-in page. Phone number, codes and password are typed there
+/// and never reach this application.
+#[cfg(desktop)]
+#[tauri::command]
+async fn login_yandex(handle: tauri::AppHandle, app: State<'_, App>) -> Result<String, String> {
+    if let Some(window) = handle.get_webview_window("login") {
+        window.set_focus().map_err(|e| e.to_string())?;
+        return Err("Окно входа уже открыто".into());
+    }
+    let (sender, mut receiver) = tauri::async_runtime::channel::<Option<String>>(1);
+    let found = sender.clone();
+    let url = AUTH_URL.parse().map_err(|_| "Неверный адрес входа")?;
+    let window = WebviewWindowBuilder::new(&handle, "login", WebviewUrl::External(url))
+        .title("Вход в Яндекс")
+        .inner_size(480.0, 700.0)
+        .on_navigation(move |url| match token_from(url) {
+            Some(token) => {
+                let _ = found.try_send(Some(token));
+                false
+            }
+            None => true,
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
+    window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            let _ = sender.try_send(None);
+        }
+    });
+    let token = receiver.recv().await.flatten().ok_or("Вход отменён")?;
+    let _ = window.close();
+    let name = sign_in(&app, token.clone()).await?;
+    save_token(&token).map_err(|e| e.to_string())?;
+    Ok(name)
+}
+
+/// Android has one window, so Yandex's page is shown by a separate native WebView.
+#[cfg(target_os = "android")]
+#[tauri::command]
+async fn login_yandex(app: State<'_, App>) -> Result<String, String> {
+    let answer = mobile::call_async("signIn", serde_json::json!({ "url": AUTH_URL })).await?;
+    let token = answer["url"].as_str()
+        .and_then(|u| u.parse().ok())
+        .and_then(|u| token_from(&u))
+        .ok_or("Вход отменён")?;
+    let name = sign_in(&app, token.clone()).await?;
+    save_token(&token).map_err(|e| e.to_string())?;
+    Ok(name)
+}
+
+#[tauri::command]
+async fn restore(app: State<'_, App>) -> Result<Option<String>, String> {
+    match fs::read_to_string(config_dir().join("token")) {
+        Ok(token) => sign_in(&app, token.trim().to_string()).await.map(Some),
+        Err(_) => Ok(None),
+    }
+}
+
+#[tauri::command]
+async fn search(app: State<'_, App>, text: String) -> Result<Vec<Track>, String> {
+    app.api()?.search(&text).await
+}
+
+#[tauri::command]
+async fn likes(app: State<'_, App>) -> Result<Vec<Track>, String> {
+    app.api()?.likes().await
+}
+
+#[tauri::command]
+async fn wave(app: State<'_, App>, last: Option<String>) -> Result<Batch, String> {
+    app.api()?.wave(last.as_deref()).await
+}
+
+#[tauri::command]
+async fn wave_feedback(app: State<'_, App>, kind: String, batch: String, track: Option<String>, seconds: f64) -> Result<(), String> {
+    app.api()?.wave_feedback(&kind, &batch, track.as_deref(), seconds).await
+}
+
+#[tauri::command]
+async fn wave_settings(app: State<'_, App>, mood: String, diversity: String, language: String) -> Result<(), String> {
+    app.api()?.wave_settings(&mood, &diversity, &language).await
+}
+
+#[tauri::command]
+async fn liked_ids(app: State<'_, App>) -> Result<Vec<String>, String> {
+    app.api()?.liked_ids().await
+}
+
+#[tauri::command]
+async fn mark(app: State<'_, App>, list: String, id: String, add: bool) -> Result<(), String> {
+    app.api()?.mark(&list, &id, add).await
+}
+
+#[tauri::command]
+async fn playlists(app: State<'_, App>) -> Result<Vec<Playlist>, String> {
+    app.api()?.playlists().await
+}
+
+#[tauri::command]
+async fn playlist(app: State<'_, App>, kind: u64) -> Result<Vec<Track>, String> {
+    app.api()?.playlist(kind).await
+}
+
+#[tauri::command]
+async fn album(app: State<'_, App>, id: String) -> Result<Page, String> {
+    app.api()?.album(&id).await
+}
+
+#[tauri::command]
+async fn artist(app: State<'_, App>, id: String) -> Result<Page, String> {
+    app.api()?.artist(&id).await
+}
+
+#[tauri::command]
+async fn chart(app: State<'_, App>) -> Result<Vec<Track>, String> {
+    app.api()?.chart().await
+}
+
+#[tauri::command]
+async fn lyrics(app: State<'_, App>, id: String) -> Result<Option<String>, String> {
+    app.api()?.lyrics(&id).await
+}
+
+/// Search page of another service. Only these fixed hosts can be opened.
+fn service_url(service: &str, query: &str, albums: bool) -> Result<reqwest::Url, String> {
+    let url = match service {
+        "soundcloud" => reqwest::Url::parse_with_params(
+            if albums { "https://soundcloud.com/search/albums" } else { "https://soundcloud.com/search/sounds" },
+            [("q", query)],
+        ),
+        "youtube" => reqwest::Url::parse_with_params("https://music.youtube.com/search", [("q", query)]),
+        "deezer" => {
+            let mut url = reqwest::Url::parse("https://www.deezer.com/search").map_err(|e| e.to_string())?;
+            url.path_segments_mut().map_err(|_| "Неверный адрес")?.push(query);
+            Ok(url)
+        }
+        "spotify" => {
+            let mut url = reqwest::Url::parse("https://open.spotify.com/search").map_err(|e| e.to_string())?;
+            url.path_segments_mut().map_err(|_| "Неверный адрес")?.push(query).push(if albums { "albums" } else { "tracks" });
+            Ok(url)
+        }
+        _ => return Err("Неизвестный сервис".into()),
+    };
+    url.map_err(|e| e.to_string())
+}
+
+fn saved_keys() -> serde_json::Value {
+    fs::read_to_string(config_dir().join("keys.json")).ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| serde_json::json!({}))
+}
+
+#[tauri::command]
+fn save_key(service: String, id: String, secret: String) -> Result<(), String> {
+    if !["spotify", "soundcloud", "youtube"].contains(&service.as_str()) {
+        return Err("Неизвестный сервис".into());
+    }
+    let mut keys = saved_keys();
+    keys[service.as_str()] = serde_json::json!({ "id": id.trim(), "secret": secret.trim() });
+    write_private("keys.json", &keys.to_string()).map_err(|e| e.to_string())
+}
+
+/// None means that this service has no key yet.
+#[tauri::command]
+async fn external_search(service: String, query: String) -> Result<Option<Vec<serde_json::Value>>, String> {
+    let keys = saved_keys();
+    let id = keys[service.as_str()]["id"].as_str().unwrap_or("");
+    let secret = keys[service.as_str()]["secret"].as_str().unwrap_or("");
+    let missing = !["deezer", "audius", "apple"].contains(&service.as_str()) && (id.is_empty() || (service != "youtube" && secret.is_empty()));
+    if missing {
+        return Ok(None);
+    }
+    search::search(&service, &query, id, secret).await.map(Some)
+}
+
+#[tauri::command]
+async fn import_playlist(app: State<'_, App>, link: String) -> Result<serde_json::Value, String> {
+    let (service, owner, id) = import::parse_link(&link).ok_or("Нужна ссылка на плейлист (Яндекс, Deezer, YouTube, Spotify) или на трек YouTube")?;
+    let (title, tracks) = if service == "yandex" {
+        let (title, tracks) = app.api()?.shared(&owner, &id).await?;
+        (title, serde_json::to_value(tracks).map_err(|e| e.to_string())?)
+    } else {
+        let (title, tracks) = import::load(service, &id).await?;
+        (title, serde_json::Value::Array(tracks))
+    };
+    Ok(serde_json::json!({ "service": service, "title": title, "tracks": tracks }))
+}
+
+/// Developer pages where keys are issued. Only these fixed addresses can be opened.
+#[tauri::command(async)]
+fn open_key_page(service: String) -> Result<(), String> {
+    open_url(match service.as_str() {
+        "spotify" => "https://developer.spotify.com/dashboard",
+        "soundcloud" => "https://developers.soundcloud.com/",
+        "youtube" => "https://console.cloud.google.com/apis/library/youtube.googleapis.com",
+        _ => return Err("Неизвестный сервис".into()),
+    })
+}
+
+#[tauri::command(async)]
+fn open_service(service: String, query: String, albums: Option<bool>) -> Result<(), String> {
+    let url = service_url(&service, &query, albums.unwrap_or(false))?;
+    open_url(url.as_str())
+}
+
+#[cfg(target_os = "android")]
+fn open_url(url: &str) -> Result<(), String> {
+    mobile::call("openUrl", serde_json::json!({ "url": url })).map(|_| ())
+}
+
+#[cfg(desktop)]
+fn open_url(url: &str) -> Result<(), String> {
+    let program = if cfg!(target_os = "windows") { "rundll32" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    let mut child = std::process::Command::new(program)
+        .args(cfg!(target_os = "windows").then_some("url.dll,FileProtocolHandler"))
+        .arg(url)
+        .spawn()
+        .map_err(|e| format!("Не удалось открыть браузер: {e}"))?;
+    // Collect the process so it does not stay behind as a zombie.
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn takes_token_only_from_yandex() {
+        let get = |u: &str| token_from(&u.parse().unwrap());
+        assert_eq!(get("https://music.yandex.ru/#access_token=abc&expires_in=1").as_deref(), Some("abc"));
+        assert_eq!(get("https://evilyandex.ru/#access_token=abc"), None);
+        assert_eq!(get("http://music.yandex.ru/#access_token=abc"), None);
+        assert_eq!(get("https://passport.yandex.ru/auth"), None);
+    }
+
+    #[test]
+    fn builds_search_links_safely() {
+        let url = service_url("spotify", "AC/DC ?#", true).unwrap();
+        assert_eq!(url.as_str(), "https://open.spotify.com/search/AC%2FDC%20%3F%23/albums");
+        assert_eq!(service_url("soundcloud", "a&b", false).unwrap().query(), Some("q=a%26b"));
+        assert_eq!(service_url("youtube", "a&b", false).unwrap().query(), Some("q=a%26b"));
+        assert_eq!(service_url("deezer", "a&b", false).unwrap().path(), "/search/a&b");
+        assert!(service_url("other", "x", false).is_err());
+    }
+}
+
+/// Audio of a track from another service. Returns false when a newer request has replaced this one.
+#[tauri::command]
+async fn play_external(app: State<'_, App>, player: State<'_, Player>, service: String, id: String, query: String) -> Result<bool, String> {
+    let number = app.request.fetch_add(1, Ordering::SeqCst) + 1;
+    let target = ytdlp::target(&service, &id, &query)?;
+    let data = tauri::async_runtime::spawn_blocking(move || ytdlp::audio(&target)).await.map_err(|e| e.to_string())??;
+    if app.request.load(Ordering::SeqCst) != number {
+        return Ok(false);
+    }
+    player.play(data)?;
+    Ok(true)
+}
+
+#[tauri::command]
+async fn youtube_search(query: String) -> Result<Vec<serde_json::Value>, String> {
+    tauri::async_runtime::spawn_blocking(move || ytdlp::search(&query)).await.map_err(|e| e.to_string())?
+}
+
+/// Deezer's public 30-second preview, played through the same player.
+#[tauri::command]
+async fn play_preview(app: State<'_, App>, player: State<'_, Player>, url: String) -> Result<bool, String> {
+    let address = reqwest::Url::parse(&url).map_err(|e| e.to_string())?;
+    if address.scheme() != "https" || !address.host_str().is_some_and(|h| h.ends_with(".dzcdn.net")) {
+        return Err("Неверный адрес фрагмента".into());
+    }
+    let number = app.request.fetch_add(1, Ordering::SeqCst) + 1;
+    let data = reqwest::get(address)
+        .await
+        .and_then(|r| r.error_for_status())
+        .map_err(|_| "Фрагмент недоступен".to_string())?
+        .bytes()
+        .await
+        .map_err(|_| "Фрагмент не загрузился".to_string())?
+        .to_vec();
+    if app.request.load(Ordering::SeqCst) != number {
+        return Ok(false);
+    }
+    player.play(data)?;
+    Ok(true)
+}
+
+/// A full track from Audius, through its public API.
+#[tauri::command]
+async fn play_audius(app: State<'_, App>, player: State<'_, Player>, id: String) -> Result<bool, String> {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err("Неверный номер трека".into());
+    }
+    let number = app.request.fetch_add(1, Ordering::SeqCst) + 1;
+    let data = reqwest::get(format!("https://api.audius.co/v1/tracks/{id}/stream?app_name=ym-rs"))
+        .await
+        .and_then(|r| r.error_for_status())
+        .map_err(|_| "Трек Audius недоступен".to_string())?
+        .bytes()
+        .await
+        .map_err(|_| "Трек Audius не загрузился".to_string())?
+        .to_vec();
+    if app.request.load(Ordering::SeqCst) != number {
+        return Ok(false);
+    }
+    player.play(data)?;
+    Ok(true)
+}
+
+/// Returns false when a newer request has replaced this one.
+#[tauri::command]
+async fn play(app: State<'_, App>, player: State<'_, Player>, id: String, quality: Option<u64>) -> Result<bool, String> {
+    let number = app.request.fetch_add(1, Ordering::SeqCst) + 1;
+    let bitrate = match quality.unwrap_or(192) {
+        128 => 128,
+        192 => 192,
+        _ => 320,
+    };
+    let data = app.api()?.audio(&id, bitrate).await?;
+    if app.request.load(Ordering::SeqCst) != number {
+        return Ok(false);
+    }
+    player.play(data)?;
+    Ok(true)
+}
+
+#[tauri::command]
+fn toggle(player: State<Player>) {
+    player.toggle()
+}
+
+#[tauri::command]
+fn seek(player: State<Player>, seconds: f64) -> Result<(), String> {
+    player.seek(seconds)
+}
+
+#[tauri::command]
+fn volume(player: State<Player>, value: f32) {
+    player.set_volume(value)
+}
+
+#[tauri::command]
+fn status(player: State<Player>) -> (f64, bool, bool) {
+    player.status()
+}
+
+#[tauri::command]
+fn set_eq(player: State<Player>, gains: [f32; 10]) {
+    *player.gains.lock().unwrap() = gains.map(|g| g.clamp(-12.0, 12.0));
+}
+
+#[tauri::command]
+fn custom_css() -> String {
+    fs::read_to_string(config_dir().join("style.css")).unwrap_or_default()
+}
+
+#[tauri::command]
+fn save_css(css: String) -> Result<(), String> {
+    fs::create_dir_all(config_dir())
+        .and_then(|_| fs::write(config_dir().join("style.css"), css))
+        .map_err(|e| e.to_string())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(mobile::plugin());
+    builder
+        .manage(App::default())
+        .setup(|app| {
+            #[cfg(target_os = "android")]
+            {
+                let _ = CONFIG.set(app.path().app_config_dir()?);
+                ytdlp::set_temp(app.path().app_cache_dir()?);
+            }
+            // On Android the audio output is available only after the app has started.
+            app.manage(Player::new()?);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![login, restore, search, likes, play, toggle, seek, volume, status, set_eq, custom_css, save_css, wave, wave_feedback, wave_settings, liked_ids, mark, playlists, playlist, album, artist, chart, lyrics, open_service, login_yandex, external_search, save_key, open_key_page, play_preview, play_audius, play_external, youtube_search, import_playlist])
+        .run(tauri::generate_context!())
+        .expect("cannot start the application");
+}

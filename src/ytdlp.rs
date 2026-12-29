@@ -1,0 +1,92 @@
+//! Audio only, through yt-dlp: the installed program on a computer, the bundled one on Android.
+//! No shell is involved.
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::{atomic::{AtomicU64, Ordering}, OnceLock};
+
+/// An app on Android may write only to its own folders.
+static TEMP: OnceLock<PathBuf> = OnceLock::new();
+
+#[cfg(target_os = "android")]
+pub fn set_temp(path: PathBuf) {
+    let _ = std::fs::create_dir_all(&path);
+    let _ = TEMP.set(path);
+}
+
+const COMMON: [&str; 4] = ["--no-warnings", "--no-playlist", "--socket-timeout", "20"];
+
+/// The last choice is a video with sound, from which only the sound is kept.
+const FORMATS: &str = "bestaudio[acodec^=mp4a]/bestaudio[acodec=mp3]/bestaudio[ext=m4a]/best[acodec^=mp4a]/best[ext=mp4]";
+
+#[cfg(target_os = "android")]
+fn run(args: &[&str]) -> Result<Vec<u8>, String> {
+    let args: Vec<&str> = COMMON.iter().chain(args).copied().collect();
+    let answer = crate::mobile::call("ytdlp", json!({ "args": args }))?;
+    match answer["out"].as_str() {
+        Some(out) if !out.is_empty() => Ok(out.as_bytes().to_vec()),
+        _ => Err("yt-dlp: трек не найден".into()),
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn run(args: &[&str]) -> Result<Vec<u8>, String> {
+    let out = std::process::Command::new("yt-dlp")
+        .args(COMMON)
+        .args(args)
+        .output()
+        .map_err(|_| "Не найдена программа yt-dlp: установите её и перезапустите плеер".to_string())?;
+    if !out.status.success() || out.stdout.is_empty() {
+        let text = String::from_utf8_lossy(&out.stderr);
+        let last = text.lines().rev().find(|l| l.starts_with("ERROR")).unwrap_or("трек не найден");
+        return Err(format!("yt-dlp: {}", last.chars().take(160).collect::<String>()));
+    }
+    Ok(out.stdout)
+}
+
+/// A YouTube id or SoundCloud link is played as is; anything else is looked up on YouTube by name.
+pub fn target(service: &str, id: &str, query: &str) -> Result<String, String> {
+    let plain = !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    Ok(match service {
+        "youtube" if plain => format!("https://www.youtube.com/watch?v={id}"),
+        "soundcloud" if id.starts_with("https://soundcloud.com/") => id.to_string(),
+        _ if !query.trim().is_empty() => format!("ytsearch1:{}", query.trim()),
+        _ => return Err("Нечего искать".into()),
+    })
+}
+
+/// Takes MP3 or AAC, which the player decodes itself. ffmpeg only copies the sound into a
+/// clean file, so it does not need any encoder (many builds come without the MP3 one).
+pub fn audio(target: &str) -> Result<Vec<u8>, String> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let dir = TEMP.get().cloned().unwrap_or_else(std::env::temp_dir).join(format!("ym-rs-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
+    std::fs::create_dir(&dir).map_err(|e| e.to_string())?;
+    let template = dir.join("a.%(ext)s");
+    let result = run(&["--max-filesize", "150M", "-f", FORMATS, "-x", "--audio-format", "best",
+        "--no-simulate", "--print", "after_move:filepath", "-o", &template.to_string_lossy(), "--", target])
+        .and_then(|_| ["m4a", "mp3"].iter().find_map(|ext| std::fs::read(dir.join(format!("a.{ext}"))).ok())
+            .ok_or_else(|| "Не удалось получить звук: проверьте, что установлен ffmpeg".to_string()));
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
+
+pub fn search(query: &str) -> Result<Vec<Value>, String> {
+    let out = run(&["--flat-playlist", "-J", "--", &format!("ytsearch20:{query}")])?;
+    let body: Value = serde_json::from_slice(&out).map_err(|e| e.to_string())?;
+    Ok(body["entries"].as_array().into_iter().flatten().map(|t| {
+        let id = t["id"].as_str().unwrap_or("");
+        json!({ "id": id, "title": t["title"], "artist": t["channel"], "seconds": t["duration"].as_f64().unwrap_or(0.0) as u64,
+            "cover": format!("https://i.ytimg.com/vi/{id}/default.jpg") })
+    }).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::target;
+    #[test]
+    fn builds_safe_targets() {
+        assert_eq!(target("youtube", "ab_-1", "x").unwrap(), "https://www.youtube.com/watch?v=ab_-1");
+        assert_eq!(target("spotify", "abc", "a b").unwrap(), "ytsearch1:a b");
+        assert_eq!(target("soundcloud", "--exec=x", "--exec=y").unwrap(), "ytsearch1:--exec=y");
+        assert!(target("vk", "", " ").is_err());
+    }
+}

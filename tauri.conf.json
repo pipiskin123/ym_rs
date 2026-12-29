@@ -1,0 +1,12 @@
+{
+  "productName": "ym-rs",
+  "version": "0.6.1",
+  "identifier": "dev.local.ymrs",
+  "build": { "frontendDist": "ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{ "title": "ym-rs", "width": 1200, "height": 780 }],
+    "security": { "csp": "default-src 'self'; media-src blob:; img-src 'self' blob: https://*.yandex.net https://*.yandex.ru https://*.dzcdn.net https://i.scdn.co https://*.sndcdn.com https://i.ytimg.com https://*.mzstatic.com; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src ipc: http://ipc.localhost" }
+  },
+  "bundle": { "active": false, "android": { "minSdkVersion": 26 }, "icon": ["icons/icon.png"] }
+}
