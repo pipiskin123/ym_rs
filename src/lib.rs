@@ -5,6 +5,7 @@ mod import;
 mod mobile;
 mod player;
 mod search;
+mod spectrum;
 mod ytdlp;
 
 use api::{Api, Batch, Page, Playlist, Track};
@@ -426,6 +427,11 @@ fn status(player: State<Player>) -> (f64, bool, bool) {
 }
 
 #[tauri::command]
+fn levels(player: State<Player>) -> Vec<f32> {
+    player.levels()
+}
+
+#[tauri::command]
 fn set_eq(player: State<Player>, gains: [f32; 10]) {
     *player.gains.lock().unwrap() = gains.map(|g| g.clamp(-12.0, 12.0));
 }
@@ -459,7 +465,7 @@ pub fn run() {
             app.manage(Player::new()?);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![login, restore, search, likes, play, toggle, seek, volume, status, set_eq, custom_css, save_css, wave, wave_feedback, wave_settings, liked_ids, mark, playlists, playlist, album, artist, chart, lyrics, open_service, login_yandex, external_search, save_key, open_key_page, play_preview, play_audius, play_external, youtube_search, import_playlist])
+        .invoke_handler(tauri::generate_handler![login, restore, search, likes, play, toggle, seek, volume, status, set_eq, levels, custom_css, save_css, wave, wave_feedback, wave_settings, liked_ids, mark, playlists, playlist, album, artist, chart, lyrics, open_service, login_yandex, external_search, save_key, open_key_page, play_preview, play_audius, play_external, youtube_search, import_playlist])
         .run(tauri::generate_context!())
         .expect("cannot start the application");
 }

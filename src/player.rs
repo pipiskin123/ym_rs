@@ -1,4 +1,4 @@
-use crate::eq::{Equalizer, Gains};
+use crate::{eq::{Equalizer, Gains}, spectrum};
 use rodio::{mixer::Mixer, Decoder, OutputStreamBuilder, Sink};
 use std::{io::Cursor, sync::{mpsc, Mutex}, thread, time::Duration};
 
@@ -7,6 +7,7 @@ pub struct Player {
     sink: Mutex<Option<Sink>>,
     volume: Mutex<f32>,
     pub gains: Gains,
+    heard: spectrum::Shared,
 }
 
 impl Player {
@@ -25,7 +26,7 @@ impl Player {
             }
         });
         let output = rx.recv().map_err(|e| e.to_string())??;
-        Ok(Self { output, sink: Mutex::new(None), volume: Mutex::new(0.8), gains: Gains::default() })
+        Ok(Self { output, sink: Mutex::new(None), volume: Mutex::new(0.8), gains: Gains::default(), heard: Default::default() })
     }
 
     pub fn play(&self, data: Vec<u8>) -> Result<(), String> {
@@ -39,7 +40,7 @@ impl Player {
             .map_err(|e| e.to_string())?;
         let sink = Sink::connect_new(&self.output);
         sink.set_volume(*self.volume.lock().unwrap());
-        sink.append(Equalizer::new(decoder, self.gains.clone()));
+        sink.append(spectrum::Tap::new(Equalizer::new(decoder, self.gains.clone()), self.heard.clone()));
         *self.sink.lock().unwrap() = Some(sink);
         // Playback works without it, only not for long in the background.
         #[cfg(target_os = "android")]
@@ -66,6 +67,10 @@ impl Player {
         if let Some(s) = self.sink.lock().unwrap().as_ref() {
             s.set_volume(volume);
         }
+    }
+
+    pub fn levels(&self) -> Vec<f32> {
+        spectrum::levels(&self.heard)
     }
 
     /// (position in seconds, paused, finished)

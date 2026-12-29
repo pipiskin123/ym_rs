@@ -36,3 +36,12 @@ replace(APP / "src/main/AndroidManifest.xml", "    </application>", """        <
 code = APP / "src/main/java/dev/local/ymrs"
 for name in ("MainActivity.kt", "NativePlugin.kt", "PlaybackService.kt"):
     shutil.copy(ROOT / "android-extra" / name, code / name)
+
+# A release build removes classes that are only reached by name, which crashes the app at start.
+(APP / "proguard-ymrs.pro").write_text("""-keep class dev.local.ymrs.** { *; }
+-keep class com.yausername.** { *; }
+-keep class org.apache.commons.compress.** { *; }
+-keep class com.fasterxml.jackson.** { *; }
+-dontwarn com.fasterxml.jackson.**
+-dontwarn org.apache.commons.compress.**
+""", encoding="utf-8")

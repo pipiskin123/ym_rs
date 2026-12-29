@@ -1,0 +1,50 @@
+/* The computer's full-window lyrics screen: cover, heartbeat line and track card on the left, words on the right. */
+#nowPanel, #stageFx, #stageLabel { display: none; }
+body.stage { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr); }
+body.stage :is(header, footer, #loginForm, #eq) { display: none !important; }
+body.stage main { grid-column: 1; grid-row: 1; display: grid; grid-template-columns: minmax(300px, 44%) minmax(0,1fr); gap: 2vw; padding: 3vh 3vw; isolation: isolate;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--cloud-1) 16%, transparent), color-mix(in srgb, var(--cloud-2) 16%, transparent)); }
+:root[data-design="mochy"] body.stage main { background: var(--card); }
+body.stage #stageFx { display: block; position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
+body.stage #nowPanel { display: flex; flex-direction: column; justify-content: center; gap: 14px; min-width: 0; min-height: 0; animation: rise .4s both; }
+.np-top { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 14px; }
+.np-art, .np-pulse, .np-card { min-width: 0; border-radius: var(--radius); border: 1px solid color-mix(in srgb, var(--text) 12%, transparent); background: color-mix(in srgb, var(--panel) 72%, transparent); box-shadow: 0 14px 40px #0005; }
+.np-art { aspect-ratio: 1; overflow: hidden; scale: calc(1 + var(--bass, 0) * .035); background: linear-gradient(140deg, var(--cloud-1), var(--cloud-2)); }
+.np-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.np-pulse { display: flex; flex-direction: column; aspect-ratio: 1; padding: 14px; overflow: hidden; }
+.np-pulse-head { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: .08em; opacity: .75; }
+#npHeart { display: inline-block; font-style: normal; font-size: 18px; color: var(--cloud-1); }
+.np-bpm { display: flex; align-items: baseline; gap: 6px; }
+.np-bpm b { font-size: clamp(28px, 4.4vw, 60px); line-height: 1.15; font-variant-numeric: tabular-nums; }
+.np-bpm span { font-size: 12px; opacity: .6; }
+.np-trace { position: relative; flex: 1; min-height: 0; }
+.np-trace canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.np-card { padding: 16px 18px; }
+.np-head { display: flex; align-items: center; gap: 12px; }
+.np-names { flex: 1; min-width: 0; }
+.np-names :is(b, span) { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.np-names b { font-size: 22px; }
+.np-names span { opacity: .65; }
+.np-card button { width: 40px; height: 40px; padding: 0; flex-shrink: 0; }
+.np-card #npToggle { background: var(--accent); color: var(--on-accent); }
+#npSeek { width: 100%; margin: 12px 0 2px; }
+.np-times { display: flex; justify-content: space-between; font-size: 12px; opacity: .65; font-variant-numeric: tabular-nums; }
+body.stage #stageLabel { display: block; position: absolute; top: 3vh; left: calc(44% + 5vw); font-size: 12px; font-weight: 700; letter-spacing: .1em; opacity: .7; }
+#stageLabel::before { content: "● "; color: var(--accent); }
+#stageClose { position: absolute; top: 2vh; right: 2vw; width: 38px; height: 38px; padding: 0; z-index: 2; display: none; }
+body.stage #stageClose { display: block; }
+
+body.stage #lyrics { grid-column: 2; height: 100%; min-height: 0; padding: 32vh 12px 50vh; text-align: left; -webkit-mask-image: linear-gradient(transparent, #000 18%, #000 80%, transparent); mask-image: linear-gradient(transparent, #000 18%, #000 80%, transparent); }
+body.stage #lyrics p { max-width: none; margin: 0 0 14px; padding: 4px 0; font-size: 1.45em; font-weight: 800; line-height: 1.18; scale: 1; transform-origin: left center; }
+body.stage #lyrics p.timed { opacity: .3; filter: blur(3px); transition: opacity .35s, filter .35s, scale .35s; }
+body.stage #lyrics p.timed.next { opacity: .5; filter: blur(1.5px); }
+body.stage #lyrics p.timed.active { opacity: 1; filter: none; scale: 1.06; margin-right: 6%; }
+body.stage #lyrics p.active .word-active { color: var(--cloud-1); }
+body.stage.effects-off #lyrics p.timed:not(.active) { opacity: .28; }
+
+@media (max-width: 899px) {
+  body.stage main { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }
+  body.stage #lyrics { grid-column: 1; padding-top: 12vh; padding-bottom: 30vh; }
+  .np-top { grid-template-columns: repeat(2, minmax(0, 24vh)); justify-content: center; }
+  body.stage #stageLabel { display: none; }
+}

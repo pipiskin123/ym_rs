@@ -44,6 +44,8 @@ function view(name) {
   generation++; // answers to requests made from the previous screen are ignored
   ['wave', 'list', 'lyrics'].forEach((id) => { $(id).hidden = id !== name; });
   document.body.classList.toggle('on-wave', name === 'wave');
+  document.body.classList.toggle('stage', !android && name === 'lyrics');
+  document.dispatchEvent(new Event('viewchange'));
 }
 
 // A clickable name; it never starts the track it sits on.
@@ -664,7 +666,8 @@ function centerActiveLyric(node, instant = false) {
   if (!container || !node) return;
   // On the phone the current line stays near the top, with the coming lines below it.
   const above = android ? container.clientHeight * 0.16 : (container.clientHeight - node.offsetHeight) / 2;
-  const targetTop = Math.max(0, node.offsetTop - above);
+  // offsetTop counts from <main>, so the list's own place in it is taken away.
+  const targetTop = Math.max(0, node.offsetTop - container.offsetTop - above);
   if (Math.abs(container.scrollTop - targetTop) < 2) return;
   container.scrollTo({
     top: targetTop,
