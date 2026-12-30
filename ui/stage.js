@@ -41,6 +41,7 @@
 
   let shown = null, levels = [];
   let asking = false, asked = 0, last = 0, frame = 0, bass = 0;
+  let painted = -1000, one = '#fc3', two = '#f33';
   // A heart line driven by the music: every drum hit draws one heartbeat.
   const trace = new Array(180).fill(0);
   let wave = [], average = 0, previous = 0, lastBeat = 0, gaps = [], owed = 0;
@@ -67,7 +68,8 @@
   const dots = Array.from({ length: 36 }, () => ({ x: Math.random(), y: Math.random(), r: 1 + Math.random() * 3, v: .2 + Math.random() }));
 
   const fit = (canvas) => {
-    const ratio = window.devicePixelRatio || 1;
+    // The soft background needs no sharpness, so it is drawn small and stretched.
+    const ratio = canvas.id === 'stageFx' ? (lite ? .25 : .5) : lite ? 1 : window.devicePixelRatio || 1;
     const w = Math.round(canvas.clientWidth * ratio), h = Math.round(canvas.clientHeight * ratio);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     return canvas.getContext('2d');
@@ -91,7 +93,7 @@
     if (current !== 'lyrics') { frame = 0; return; }
     frame = requestAnimationFrame(draw);
     const calm = document.body.classList.contains('low-power');
-    if (now - last < (calm ? 66 : 15)) return;
+    if (now - last < (calm ? 66 : lite ? 32 : 15)) return;
     const step = Math.min((now - last) / 16.7, 4);
     last = now;
     if (!loading) track();
@@ -105,10 +107,18 @@
     listen(now, paused);
     bass += ((paused ? 0 : ((levels[0] ?? 0) + (levels[1] ?? 0) + (levels[2] ?? 0) + (levels[3] ?? 0)) / 4) - bass) * Math.min(.3 * step, 1);
     const still = document.body.classList.contains('still');
-    main.style.setProperty('--bass', still ? '0' : bass.toFixed(3));
+    // Set on the cover alone: on the whole window it made every line of the words restyle each frame.
+    const art = panel.querySelector('.np-art');
+    const scale = still ? '0' : bass.toFixed(2);
+    if (art.style.getPropertyValue('--bass') !== scale) art.style.setProperty('--bass', scale);
 
-    const css = getComputedStyle(document.documentElement);
-    const one = css.getPropertyValue('--cloud-1').trim(), two = css.getPropertyValue('--cloud-2').trim();
+    // Reading the theme is slow, so it is done twice a second rather than every frame.
+    if (now - painted > 500) {
+      painted = now;
+      const css = getComputedStyle(document.documentElement);
+      one = css.getPropertyValue('--cloud-1').trim();
+      two = css.getPropertyValue('--cloud-2').trim();
+    }
 
     // The line runs right to left, about 70 points a second whatever the screen's refresh rate.
     if (!paused) {

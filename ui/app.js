@@ -2,6 +2,12 @@ const invoke = window.__TAURI__.core.invoke;
 const $ = (id) => document.getElementById(id);
 // The phone has its own layout and lyrics look, see the end of app.css.
 const android = /Android/i.test(navigator.userAgent);
+// Linux draws the page with WebKitGTK, where blur and glass are very slow, so they start off there.
+const linux = !android && /Linux/i.test(navigator.userAgent);
+let fullEffects = false;
+try { fullEffects = localStorage.getItem('fullEffects') === 'yes'; } catch {}
+const lite = linux && !fullEffects;
+if (lite) document.documentElement.classList.add('lite');
 if (android) {
   document.documentElement.classList.add('android');
   const nav = Object.assign(document.createElement('div'), { id: 'phoneNav' });

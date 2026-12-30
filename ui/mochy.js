@@ -61,7 +61,7 @@
       motion();
     } else if (look.scene === 'cover' && byId('cover').getAttribute('src')) {
       const art = document.createElement('img');
-      art.src = byId('cover').src.replace('/100x100', '/400x400');
+      art.src = byId('cover').src.replace('/100x100', lite ? '/50x50' : '/400x400');
       box.append(art);
     } else {
       box.append(...[0, 1, 2].map(() => document.createElement('i')));
@@ -72,7 +72,7 @@
   function frost() {
     byId('glassBlur').value = look.glass;
     root.style.setProperty('--glass', `${look.glass}px`);
-    if (look.design === 'mochy' && look.glass > 0) root.dataset.glass = ''; else delete root.dataset.glass;
+    if (look.design === 'mochy' && look.glass > 0 && !lite) root.dataset.glass = ''; else delete root.dataset.glass;
   }
   byId('glassBlur').oninput = () => { look.glass = Number(byId('glassBlur').value); frost(); save(); };
 

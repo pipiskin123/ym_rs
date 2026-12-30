@@ -10,7 +10,7 @@
 
 ## [⬇️ Скачать для Windows (ZIP)](https://github.com/pipiskin123/ym_rs/releases/latest/download/ym-rs-windows.zip)
 
-[Все файлы и дата сборки](https://github.com/pipiskin123/ym_rs/releases/latest) · [Установка](#установка-на-android) · [Windows](#установка-на-windows) · [Запуск из исходников](#запуск-из-исходников)
+[Все файлы и дата сборки](https://github.com/pipiskin123/ym_rs/releases/latest) · [Установка](#установка-на-android) · [Windows](#установка-на-windows) · [Linux](#установка-на-linux) · [Запуск из исходников](#запуск-из-исходников)
 
 </div>
 
@@ -41,9 +41,17 @@
 
 yt-dlp, ffmpeg и Deno уже лежат в архиве, не удаляйте их из папки. Если окно не открывается, установите [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/).
 
+## Установка на Linux
+
+    curl -fsSL https://raw.githubusercontent.com/pipiskin123/ym_rs/main/install.sh | sh
+
+Скрипт собирает программу из исходников и ставит в `~/.local/bin`, без root. Если чего-то не хватает, он назовёт пакеты для Gentoo, Arch или Debian. Повторный запуск обновляет.
+
+На Linux размытие и стекло по умолчанию выключены, так как сильно тормозят. Включить: «Настройки» → «Полные эффекты».
+
 ## Запуск из исходников
 
-Для Linux и macOS готовых файлов нет. Нужен [Rust](https://rustup.rs).
+Для Linux и macOS готовых файлов нет (на Linux проще команда выше). Нужен [Rust](https://rustup.rs).
 
 Debian/Ubuntu:
 

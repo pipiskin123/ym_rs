@@ -51,3 +51,13 @@
   };
   setInterval(paint, 700);
 })();
+
+// On Linux the heavy effects are a choice.
+if (linux) {
+  $('fullEffectsRow').hidden = false;
+  $('fullEffects').checked = fullEffects;
+  $('fullEffects').onchange = () => {
+    try { localStorage.setItem('fullEffects', $('fullEffects').checked ? 'yes' : 'no'); } catch {}
+    location.reload();
+  };
+}

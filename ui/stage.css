@@ -49,3 +49,11 @@ body.stage.effects-off #lyrics p.timed:not(.active) { opacity: .28; }
   .np-top { grid-template-columns: repeat(2, minmax(0, 24vh)); justify-content: center; }
   body.stage #stageLabel { display: none; }
 }
+
+/* Linux without the heavy effects: nothing is blurred, lines and words are told apart by brightness. */
+html.lite *, html.lite *::before, html.lite *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; filter: none !important; }
+html.lite button:hover { background-image: linear-gradient(#ffffff1a, #ffffff1a); }
+html.lite :is(#nowPanel .np-art, .np-pulse, .np-card) { box-shadow: none; }
+html.lite body.stage #lyrics { -webkit-mask-image: none; mask-image: none; }
+html.lite body.stage #lyrics p.timed { transition: opacity .2s; }
+html.lite #wallpaper i { animation: none; }
