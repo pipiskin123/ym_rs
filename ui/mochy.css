@@ -24,3 +24,5 @@
 body.still #wallpaper i { animation: none; }
 .design-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .design-pick button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+/* The living backgrounds move with the drums. */
+#wallpaper i, #wallpaper img { scale: calc(1 + var(--beat, 0) * .12); }

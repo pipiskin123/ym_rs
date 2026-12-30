@@ -1,0 +1,110 @@
+/* No blue square when something is tapped, and no text selection on controls. */
+* { -webkit-tap-highlight-color: transparent; }
+button, nav, label, summary, #mini, #player { -webkit-user-select: none; user-select: none; }
+button:focus:not(:focus-visible), li:focus:not(:focus-visible) { outline: none; }
+button { transition: scale .15s, background-color .2s, color .2s, opacity .2s; }
+button:active { scale: .93; }
+body.still button { transition: none; }
+
+/* A computer also gets a way back to the wave while something else plays. */
+body.other-queue #waveStart { display: block; font-size: 0; width: auto; height: auto; padding: 10px 20px; }
+body.other-queue #waveStart::after { content: "▶ Слушать Мою волну"; font-size: 15px; }
+
+html.android body { display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden; height: 100dvh; }
+html.android footer { display: none; }
+html.android main { flex: 1; min-height: 0; width: 100%; border: 0; border-radius: 0; box-shadow: none; }
+html.android :is(#wave:not([hidden]), #list:not([hidden]), #lyrics:not([hidden]), #settings:not([hidden]), #eq:not([hidden])) { animation: screen-in .32s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes screen-in { from { opacity: 0; translate: 0 14px; } }
+
+/* Top bar */
+html.android header { position: relative; z-index: 5; display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; border: 0; background: transparent; box-shadow: none; }
+html.android :is(#brand, #me, #phoneNav:empty) { display: none; }
+html.android #phoneNav { overflow: visible; }
+html.android #phoneNav button, html.android #searchToggle { width: 42px; height: 42px; padding: 0; justify-content: center; font-size: 0; opacity: 1; background: transparent; border: 0; box-shadow: none; }
+html.android #phoneNav button svg { width: 23px; height: 23px; }
+html.android #searchToggle { margin-left: auto; }
+html.android body:not(.searching) :is(#searchForm, #findIn) { display: none; }
+html.android body.searching :is(#searchForm, #findIn) { width: 100%; order: 3; animation: screen-in .25s both; }
+
+/* Tabs */
+html.android #tabs { display: flex; justify-content: space-around; padding: 4px 6px 6px; }
+html.android #tabs button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; font-size: 11px; background: transparent; border: 0; box-shadow: none; opacity: .5; }
+html.android #tabs button.here { opacity: 1; color: var(--accent); }
+html.android #tabs svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.line-ic { fill: none !important; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+:is(#miniLike, #plLike, #pillLike).on { color: var(--accent); }
+:is(#miniLike, #plLike, #pillLike).on .ic { fill: currentColor !important; }
+
+/* Wave screen */
+html.android #feed, html.android #waveTrack, html.android #waveStart { display: none !important; }
+html.android #wave { position: relative; }
+html.android #stage { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; padding: 12px; overflow: hidden; border: 0; background: transparent; }
+html.android #vibeCanvas { position: absolute; inset: 0; width: 100%; height: 100%; scale: calc(1.15 + var(--beat, 0) * .14); }
+html.android #stage > :not(#vibeCanvas) { position: relative; z-index: 1; }
+html.android #stage h1 { margin: 0; font-size: clamp(40px, 13vw, 64px); line-height: 1; font-weight: 800; text-align: center; }
+html.android #stage #tune { position: absolute; top: 4px; font-size: 13px; }
+html.android #stage #waveOptions { display: none; position: absolute; top: 46px; left: 12px; right: 12px; z-index: 3; }
+html.android #stage #waveOptions.open { display: flex; animation: screen-in .2s both; }
+html.android body.other-queue #waveCover { display: none; }
+html.android #waveCover img { width: min(42vw, 190px); scale: calc(1 + var(--beat, 0) * .06); }
+#wavePill { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 420px; }
+#wavePill button { height: 56px; border-radius: 999px; border: 0; box-shadow: none; background: color-mix(in srgb, var(--text) 13%, transparent); }
+#wavePill :is(#pillToggle, #pillLike) { width: 56px; flex-shrink: 0; padding: 0; }
+#wavePill #pillTitle { flex: 1; min-width: 0; font-weight: 700; background: linear-gradient(90deg, color-mix(in srgb, var(--text) 26%, transparent) var(--p, 0%), color-mix(in srgb, var(--text) 13%, transparent) var(--p, 0%)); }
+#pillTitle span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 12px; }
+
+/* Small player */
+#mini { display: flex; align-items: center; gap: 4px; margin: 0 8px; padding: 6px 8px; border-radius: 16px; animation: screen-in .3s both;
+  background: linear-gradient(90deg, var(--accent) var(--p, 0%), transparent var(--p, 0%)) bottom / calc(100% - 24px) 2px no-repeat, var(--panel); box-shadow: 0 6px 20px #0004; }
+#mini[hidden] { display: none; }
+#mini button { border: 0; background: transparent; box-shadow: none; }
+#mini #miniOpen { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 0; text-align: left; }
+#miniOpen img { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; background: var(--control); flex-shrink: 0; }
+#miniOpen span { min-width: 0; }
+#miniOpen :is(b, small) { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#miniOpen small { opacity: .65; }
+#mini :is(#miniLike, #miniToggle) { width: 44px; height: 44px; padding: 0; flex-shrink: 0; }
+
+/* Full player: slides up from the bottom */
+#player { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; gap: 14px; padding: 10px 22px 16px; overflow-y: auto; isolation: isolate; background: var(--bg);
+  translate: 0 102%; visibility: hidden; transition: translate .42s cubic-bezier(.2,.8,.2,1), visibility 0s .42s; }
+body.player-open #player { translate: 0 0; visibility: visible; transition: translate .42s cubic-bezier(.2,.8,.2,1); }
+body.still #player { transition: none; }
+#playerBack { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+#playerBack img { width: 100%; height: 100%; object-fit: cover; filter: blur(60px) saturate(1.5); scale: calc(1.3 + var(--beat, 0) * .22); opacity: calc(.45 + var(--beat, 0) * .4); }
+#playerBack::after { content: ""; position: absolute; inset: 0; background: linear-gradient(color-mix(in srgb, var(--bg) 25%, transparent), color-mix(in srgb, var(--bg) 72%, transparent)); }
+#player button { border: 0; background: transparent; box-shadow: none; }
+.pl-top { display: flex; align-items: center; min-height: 40px; }
+.pl-top button { width: 40px; height: 40px; padding: 0; }
+#plFrom { flex: 1; text-align: center; padding-right: 40px; font-size: 13px; opacity: .8; }
+#plCover { width: 100%; max-width: min(420px, 48vh); aspect-ratio: 1; object-fit: cover; align-self: center; margin: auto 0 0; border-radius: var(--radius); background: var(--control); box-shadow: 0 18px 50px #0007; scale: calc(1 + var(--beat, 0) * .025); }
+.pl-names :is(b, span) { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pl-names b { font-size: 22px; }
+.pl-names span { opacity: .7; }
+#plSeek { -webkit-appearance: none; appearance: none; width: 100%; height: 24px; margin: 0; background: transparent; }
+#plSeek::-webkit-slider-runnable-track { height: 3px; border-radius: 3px; background: linear-gradient(90deg, var(--text) var(--p, 0%), color-mix(in srgb, var(--text) 25%, transparent) var(--p, 0%)); }
+#plSeek::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5.5px; border: 0; border-radius: 50%; background: var(--text); }
+.pl-seek div { display: flex; justify-content: space-between; font-size: 12px; opacity: .65; }
+.pl-keys, .pl-more { display: flex; align-items: center; justify-content: space-between; }
+.pl-keys button { width: 52px; height: 52px; padding: 0; }
+#player .pl-keys #plToggle { width: 72px; height: 72px; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
+#plToggle .ic { width: 32px; height: 32px; }
+#player .pl-more button { position: relative; width: 74px; height: 44px; border-radius: 999px; background: color-mix(in srgb, var(--text) 10%, transparent); }
+#player .pl-more button.on { color: var(--accent); }
+#plRepeat::after { content: attr(data-mark); position: absolute; right: 16px; top: 4px; font-size: 11px; }
+#player #plWave { margin: 0 0 auto; padding: 16px; border-radius: 18px; font-weight: 700; background: color-mix(in srgb, var(--text) 13%, transparent); }
+
+/* Lyrics */
+#wordsClose { display: none; }
+html.android body.words #tabs { display: none; }
+html.android body.words #wordsClose { display: block; position: fixed; top: 8px; right: 10px; z-index: 6; width: 42px; height: 42px; padding: 0; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--panel) 75%, transparent); }
+
+/* Top to bottom: the screen, the small player, the tabs. */
+html.android #mini { order: 1; }
+html.android #tabs { order: 2; }
+
+/* The same layout in the Mochy design. */
+html.android:root[data-design="mochy"] body { padding: 0 0 4px; gap: 0; }
+html.android:root[data-design="mochy"] :is(header, main) { background: transparent; border-radius: 0; }
+html.android:root[data-design="mochy"] main { background: color-mix(in srgb, var(--panel) 45%, transparent); }
+html.android:root[data-design="mochy"] :is(#phoneNav button, #searchToggle) { background: transparent; }

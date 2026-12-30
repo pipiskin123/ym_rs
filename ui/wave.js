@@ -66,7 +66,7 @@ precision highp float;
 #else
 precision mediump float;
 #endif
-uniform vec2 res; uniform float t, energy, warp; uniform vec3 outer, inner;
+uniform vec2 res; uniform float t, energy, warp; uniform float bass; uniform vec3 outer, inner;
 float hash(vec2 p){ p = fract(p * vec2(.3183, .3678)) * 17.; return fract(p.x * p.y * (p.x + p.y)); }
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + 1.), f.x), f.y); }
@@ -80,14 +80,14 @@ void main(){
   vec2 p = (gl_FragCoord.xy - .5 * res) / min(res.x, res.y);
   p.y -= .06;
   float beat = 1. + energy * (.045 * sin(t * 5.) + .025 * sin(t * 8.3));
-  p /= beat;
+  p /= beat + .2 * bass;
   float a = cloud(p, vec2(-.05 + .07 * sin(t * .41), .03 * cos(t * .53)), vec2(.50, .30), 1.3);
   float b = cloud(p, vec2(.17 * cos(t * .37 + 1.), .02 + .09 * sin(t * .47)), vec2(.27, .22), 7.1);
   float c = cloud(p, vec2(-.20 + .1 * sin(t * .29 + 2.), -.06 + .07 * cos(t * .61)), vec2(.22, .17), 3.9);
   vec3 col = mix(outer * .55, outer, a);
   col = mix(col, mix(outer, inner, .45), c * .8);
   col = mix(col, inner, b * b * (3. - 2. * b));
-  float alpha = clamp(max(max(a, b), c * .8) * (.82 + .18 * energy), 0., 1.);
+  float alpha = clamp(max(max(a, b), c * .8) * (.82 + .18 * energy + .35 * bass), 0., 1.);
   alpha *= smoothstep(.95, .45, length(p * vec2(.8, 1.15)));
   vec2 uv = gl_FragCoord.xy / res;
   vec2 edge = smoothstep(0., .2, min(uv, 1. - uv));
@@ -108,7 +108,7 @@ void main(){
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-  const u = Object.fromEntries(['res', 't', 'energy', 'warp', 'outer', 'inner'].map((n) => [n, gl.getUniformLocation(program, n)]));
+  const u = Object.fromEntries(['res', 't', 'energy', 'bass', 'warp', 'outer', 'inner'].map((n) => [n, gl.getUniformLocation(program, n)]));
 
   // A chosen mood has its own colours; "any mood" follows the theme.
   const PALETTES = {
@@ -138,13 +138,14 @@ void main(){
     last = now;
     const playing = $('wave').classList.contains('playing') ? 1 : 0;
     energy += (playing - energy) * Math.min(dt * 2.5, 1);
-    if (!calm()) phase += dt * (0.45 + 0.75 * energy);
+    if (!calm()) phase += dt * (0.45 + 0.75 * energy + 2.2 * beatLevel);
     const w = Math.max(1, Math.round(cssWidth * 0.4)), h = Math.max(1, Math.round(cssHeight * 0.4));
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h); }
     const [outer, inner] = PALETTES[$('mood').value] ?? themeColors;
     gl.uniform2f(u.res, w, h);
     gl.uniform1f(u.t, phase);
     gl.uniform1f(u.energy, calm() ? 0 : energy);
+    gl.uniform1f(u.bass, calm() ? 0 : beatLevel);
     gl.uniform1f(u.warp, select.value === 'fluid' ? 0.55 : 0.3);
     gl.uniform3fv(u.outer, outer);
     gl.uniform3fv(u.inner, inner);
@@ -152,7 +153,7 @@ void main(){
     // Motion off, or silence in a background window: keep the last frame and stop.
     if (calm() || (!playing && !document.hasFocus())) return;
     // The phone gets a slower picture, which keeps it cool.
-    timer = setTimeout(() => requestAnimationFrame(draw), !playing ? (android ? 250 : 100) : !document.hasFocus() ? 100 : android ? 66 : 33);
+    timer = setTimeout(() => requestAnimationFrame(draw), !playing ? (android ? 250 : 100) : !document.hasFocus() ? 100 : android ? 50 : 33);
   }
   const wake = () => { if (timer === null) { last = performance.now(); timer = 0; requestAnimationFrame(draw); } };
   select.addEventListener('change', () => { try { localStorage.setItem('visualizerMode', select.value); } catch {} });
