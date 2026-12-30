@@ -37,6 +37,27 @@
 
   const picks = [...document.querySelectorAll('[data-design-pick]')];
 
+  // The cover, blurred once into a small picture that is then only stretched.
+  function soften(source) {
+    const small = Object.assign(document.createElement('canvas'), { width: 24, height: 24 });
+    const soft = Object.assign(document.createElement('canvas'), { width: 96, height: 96 });
+    const art = new Image();
+    art.onload = () => {
+      small.getContext('2d').drawImage(art, 0, 0, 24, 24);
+      const paint = soft.getContext('2d');
+      paint.imageSmoothingQuality = 'high';
+      paint.drawImage(small, -8, -8, 112, 112);
+      // An average of shifted copies.
+      for (let k = 0; k < 24; k++) {
+        const angle = k * 2.4, far = 2 + (k % 4) * 2;
+        paint.globalAlpha = 1 / (k + 2);
+        paint.drawImage(small, -8 + Math.cos(angle) * far, -8 + Math.sin(angle) * far, 112, 112);
+      }
+    };
+    art.src = source;
+    return soft;
+  }
+
   function draw() {
     const on = look.design === 'mochy';
     if (on) root.dataset.design = 'mochy'; else delete root.dataset.design;
@@ -60,19 +81,17 @@
       box.append(node);
       motion();
     } else if (look.scene === 'cover' && byId('cover').getAttribute('src')) {
-      const art = document.createElement('img');
-      art.src = byId('cover').src.replace('/100x100', lite ? '/50x50' : '/400x400');
-      box.append(art);
+      box.append(soften(byId('cover').src));
     } else {
       box.append(...[0, 1, 2].map(() => document.createElement('i')));
     }
   }
 
-  // Frosted panels over the wallpaper; zero turns them solid again.
+  // See-through panels over the wallpaper; zero turns them nearly solid again.
   function frost() {
     byId('glassBlur').value = look.glass;
-    root.style.setProperty('--glass', `${look.glass}px`);
-    if (look.design === 'mochy' && look.glass > 0 && !lite) root.dataset.glass = ''; else delete root.dataset.glass;
+    root.style.setProperty('--solid', `${Math.round(82 - look.glass * 1.2)}%`);
+    if (look.design === 'mochy' && look.glass > 0) root.dataset.glass = ''; else delete root.dataset.glass;
   }
   byId('glassBlur').oninput = () => { look.glass = Number(byId('glassBlur').value); frost(); save(); };
 

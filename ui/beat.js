@@ -7,7 +7,7 @@ let beatLevel = 0;
     document.body.classList.toggle('other-queue', index >= 0 && queue !== waveQueue);
 
     const shown = !document.hidden && $('toggle').dataset.paused === 'false'
-      && (current === 'wave' || document.body.classList.contains('player-open') || document.documentElement.dataset.design === 'mochy')
+      && (current === 'wave' || document.body.classList.contains('player-open') || (!lite && document.documentElement.dataset.design === 'mochy'))
       && !document.body.classList.contains('still') && !document.body.classList.contains('low-power');
     if (asking) return;
     // The hits are found on the C++ side; here they are only shown.
