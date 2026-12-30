@@ -96,19 +96,21 @@ function heartButton(t) {
   return button;
 }
 
+function trackRow(t, list) {
+  const li = document.createElement('li');
+  li.dataset.id = t.id;
+  li.className = queue[index]?.id === t.id ? 'current' : '';
+  li.onclick = () => { queue = list; history = []; play(list.indexOf(t)); };
+  li.append(el('div', 'row', picture(t.cover),
+    el('div', 'names', el('span', 'title', t.title), el('div', 'by', ...artistLinks(t.artists))),
+    el('div', 'from', albumLink(t.album)),
+    clock(t.duration_ms / 1000), heartButton(t)));
+  return li;
+}
+
 function render() {
   const fragment = document.createDocumentFragment();
-  tracks.forEach((t, i) => {
-    const li = document.createElement('li');
-    li.dataset.id = t.id;
-    li.className = queue[index]?.id === t.id ? 'current' : '';
-    li.onclick = () => { queue = tracks; history = []; play(i); };
-    li.append(el('div', 'row', picture(t.cover),
-      el('div', 'names', el('span', 'title', t.title), el('div', 'by', ...artistLinks(t.artists))),
-      el('div', 'from', albumLink(t.album)),
-      clock(t.duration_ms / 1000), heartButton(t)));
-    fragment.append(li);
-  });
+  tracks.forEach((t) => fragment.append(trackRow(t, tracks)));
   $('tracks').replaceChildren(fragment);
 }
 
@@ -255,7 +257,6 @@ function playList(list, d) {
 $('searchForm').onsubmit = (e) => {
   e.preventDefault();
   const text = $('query').value.trim();
-  if (/^https:\/\/(www\.|m\.)?soundcloud\.com\/\S+$/i.test(text)) return playList(...((d) => [[d], d])({ service: 'soundcloud', title: text.split('/').pop(), artist: 'SoundCloud', link: text }));
   if (/^https:\/\/\S+$/i.test(text)) return importLink(text).catch(() => {});
   searchTracks(text);
 };
@@ -473,13 +474,66 @@ function importedMatches(text) {
   });
 }
 
-async function searchTracks(text) {
-  const found = importedMatches(text);
-  const mine = generation + 1; // the number view() is about to give this screen
-  try { await show('search', { text }); } catch { if (mine !== generation || !found.length) return; $('tracks').replaceChildren(); say(''); }
-  if (mine !== generation || !found.length) return;
-  $('tracks').prepend(el('li', 'group', 'Из импорта'), ...found.map((d) => externalRow(d, undefined, found)), el('li', 'group', 'Яндекс Музыка'));
-  say('');
+// One search over every service that needs no key. Each answer appears as soon as it arrives.
+const SOURCES = [['all', 'Все'], ['yandex', 'Яндекс'], ['youtube', 'YouTube'], ['soundcloud', 'SoundCloud'], ['deezer', 'Deezer'], ['apple', 'Apple Music'], ['audius', 'Audius']];
+const ASK = {
+  yandex: (query) => invoke('search', { text: query }),
+  youtube: (query) => invoke('youtube_search', { query }),
+  soundcloud: (query) => invoke('soundcloud_search', { query }),
+  deezer: (query) => invoke('external_search', { service: 'deezer', query }),
+  apple: (query) => invoke('external_search', { service: 'apple', query }),
+  audius: (query) => invoke('external_search', { service: 'audius', query }),
+};
+let searchSource = 'all';
+
+function searchTracks(text) {
+  view('list');
+  const mine = generation;
+  const answers = {}; // no entry yet: still searching; null: the service did not answer
+  const imported = importedMatches(text);
+  const rows = (key) => {
+    if (key === 'yandex') return answers.yandex.map((t) => trackRow(t, answers.yandex));
+    const list = answers[key].map((d) => ({
+      service: key,
+      title: key === 'youtube' ? plain(d.title) : d.title,
+      artist: d.artist ?? '', album: d.album || SERVICE_NAMES[key], cover: d.cover ?? '', seconds: d.seconds, preview: d.preview, id: d.id, link: d.link,
+    }));
+    return list.map((d) => externalRow(d, undefined, list));
+  };
+  const paint = () => {
+    if (mine !== generation) return;
+    const choose = (key) => { searchSource = key; paint(); $('list').scrollTop = 0; };
+    const chips = SOURCES.map(([key, name]) => {
+      const chip = el('button', key === searchSource ? 'on' : '', name);
+      chip.onclick = () => choose(key);
+      return chip;
+    });
+    $('head').replaceChildren(el('div', 'tabs chips', ...chips));
+    $('head').hidden = false;
+    const all = searchSource === 'all';
+    const out = [];
+    if (all && imported.length) out.push(el('li', 'group', 'Из импорта'), ...imported.map((d) => externalRow(d, undefined, imported)));
+    for (const [key, name] of SOURCES.slice(1)) {
+      if (!all && key !== searchSource) continue;
+      const found = answers[key];
+      const note = found === undefined ? ': ищу…' : found === null ? ': не ответил' : found.length ? '' : ': ничего не найдено';
+      out.push(el('li', 'group', name + note));
+      if (!found?.length) continue;
+      const list = rows(key), shown = all ? (key === 'yandex' ? 8 : 4) : list.length;
+      out.push(...list.slice(0, shown));
+      if (list.length > shown) {
+        const more = el('li', 'more', `Все из ${name} (${list.length})`);
+        more.onclick = () => choose(key);
+        out.push(more);
+      }
+    }
+    $('tracks').replaceChildren(...out);
+    say('');
+  };
+  paint();
+  for (const [key, ask] of Object.entries(ASK)) {
+    ask(text).then((found) => { answers[key] = found ?? null; }, () => { answers[key] = null; }).then(paint);
+  }
 }
 
 $('likes').onclick = () => showLikes();

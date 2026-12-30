@@ -263,3 +263,7 @@ html.android body:not(.effects-off):not(.low-power) #lyrics p.timed.active { opa
 html.android body:not(.effects-off):not(.low-power) #lyrics p.timed.active .lyric-word { filter: none; transition: opacity .18s; color: transparent; text-shadow: 0 0 6px var(--text); }
 html.android body:not(.effects-off):not(.low-power) #lyrics p.timed.active .sung { color: var(--text); text-shadow: none; }
 html.android body:not(.effects-off):not(.low-power) #lyrics p.timed.active .word-active { opacity: 1; color: var(--ink, var(--accent)); text-shadow: none; }
+
+#head .tabs.chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 6px; }
+#head .tabs.chips button { flex-shrink: 0; white-space: nowrap; }
+#tracks li.more { list-style: none; text-align: center; font-size: 13px; color: var(--accent); }

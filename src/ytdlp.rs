@@ -89,6 +89,21 @@ pub fn audio(target: &str) -> Result<Vec<u8>, String> {
     result
 }
 
+/// Each result is read in full, as SoundCloud's quick list carries no names.
+pub fn soundcloud(query: &str) -> Result<Vec<Value>, String> {
+    let out = run(&["--ignore-no-formats-error", "-J", "--", &format!("scsearch8:{query}")])?;
+    let body: Value = serde_json::from_slice(&out).map_err(|e| e.to_string())?;
+    Ok(soundcloud_items(&body))
+}
+
+fn soundcloud_items(body: &Value) -> Vec<Value> {
+    body["entries"].as_array().into_iter().flatten().filter_map(|t| {
+        let link = t["webpage_url"].as_str()?;
+        Some(json!({ "link": link, "title": t["title"], "artist": t["uploader"],
+            "seconds": t["duration"].as_f64().unwrap_or(0.0) as u64, "cover": t["thumbnail"] }))
+    }).collect()
+}
+
 pub fn search(query: &str) -> Result<Vec<Value>, String> {
     let out = run(&["--flat-playlist", "-J", "--", &format!("ytsearch20:{query}")])?;
     let body: Value = serde_json::from_slice(&out).map_err(|e| e.to_string())?;
@@ -102,6 +117,13 @@ pub fn search(query: &str) -> Result<Vec<Value>, String> {
 #[cfg(test)]
 mod tests {
     use super::target;
+    #[test]
+    fn reads_soundcloud_results() {
+        let body = serde_json::json!({ "entries": [null, { "webpage_url": "https://soundcloud.com/a/b", "title": "T", "uploader": "U", "duration": 61.7 }] });
+        let found = super::soundcloud_items(&body);
+        assert_eq!((found.len(), found[0]["seconds"].as_u64()), (1, Some(61)));
+    }
+
     #[test]
     fn builds_safe_targets() {
         assert_eq!(target("youtube", "ab_-1", "x").unwrap(), "https://www.youtube.com/watch?v=ab_-1");

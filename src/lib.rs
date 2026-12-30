@@ -363,6 +363,11 @@ async fn youtube_search(query: String) -> Result<Vec<serde_json::Value>, String>
     tauri::async_runtime::spawn_blocking(move || ytdlp::search(&query)).await.map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+async fn soundcloud_search(query: String) -> Result<Vec<serde_json::Value>, String> {
+    tauri::async_runtime::spawn_blocking(move || ytdlp::soundcloud(&query)).await.map_err(|e| e.to_string())?
+}
+
 /// Deezer's public 30-second preview, played through the same player.
 #[tauri::command]
 async fn play_preview(app: State<'_, App>, player: State<'_, Player>, url: String) -> Result<bool, String> {
@@ -518,7 +523,7 @@ pub fn run() {
             app.manage(Player::new()?);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![login, restore, search, likes, play, toggle, seek, volume, status, set_eq, levels, media_state, custom_css, save_css, wave, wave_feedback, wave_settings, liked_ids, mark, playlists, playlist, album, artist, chart, lyrics, open_service, login_yandex, external_search, save_key, open_key_page, play_preview, play_audius, play_external, youtube_search, import_playlist, prefetch, prefetch_external])
+        .invoke_handler(tauri::generate_handler![login, restore, search, likes, play, toggle, seek, volume, status, set_eq, levels, media_state, custom_css, save_css, wave, wave_feedback, wave_settings, liked_ids, mark, playlists, playlist, album, artist, chart, lyrics, open_service, login_yandex, external_search, save_key, open_key_page, play_preview, play_audius, play_external, youtube_search, import_playlist, prefetch, prefetch_external, soundcloud_search])
         .run(tauri::generate_context!())
         .expect("cannot start the application");
 }

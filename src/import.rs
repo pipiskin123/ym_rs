@@ -21,7 +21,7 @@ pub fn parse_link(link: &str) -> Option<(&'static str, String, String)> {
     let single = match u.host_str()? {
         "www.deezer.com" | "deezer.com" => after("track").map(|id| ("deezer_track", id)).or_else(|| after("album").map(|id| ("deezer_album", id))),
         "open.spotify.com" => after("track").map(|id| ("spotify_track", id)).or_else(|| after("album").map(|id| ("spotify_album", id))),
-        "soundcloud.com" | "www.soundcloud.com" if parts.len() == 2 && parts.iter().all(|p| ok(p)) =>
+        "soundcloud.com" | "www.soundcloud.com" | "m.soundcloud.com" if parts.len() == 2 && parts.iter().all(|p| ok(p)) =>
             Some(("soundcloud_track", format!("https://soundcloud.com/{}/{}", parts[0], parts[1]))),
         _ => None,
     };
