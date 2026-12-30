@@ -1,7 +1,11 @@
 name: Android APK
 on:
   push:
+    paths-ignore: ["**.md", "docs/**"]
   workflow_dispatch:
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -35,3 +39,25 @@ jobs:
           name: ym-rs-apk
           path: gen/android/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
+
+  # One release that always holds the newest APK, so the download link never changes.
+  release:
+    needs: apk
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ym-rs-apk
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cp "$(find . -name '*.apk' | head -n 1)" ym-rs.apk
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest ym-rs.apk --target "$GITHUB_SHA" --latest \
+            --title "ym-rs для Android" \
+            --notes "Скачайте ym-rs.apk и откройте на телефоне (Android 8+, arm64). Если поверх старой версии не устанавливается, удалите старую."
