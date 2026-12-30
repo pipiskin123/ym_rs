@@ -28,9 +28,29 @@ fn run(args: &[&str]) -> Result<Vec<u8>, String> {
     }
 }
 
+/// The Windows archive carries yt-dlp, ffmpeg and Deno next to the player, so that folder is
+/// searched first.
+#[cfg(not(target_os = "android"))]
+fn program() -> std::process::Command {
+    let mut command = std::process::Command::new("yt-dlp");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // No console window flashes up for every track.
+        command.creation_flags(0x0800_0000);
+        if let Some(folder) = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)) {
+            let old = std::env::var_os("PATH").unwrap_or_default();
+            if let Ok(path) = std::env::join_paths(std::iter::once(folder).chain(std::env::split_paths(&old))) {
+                command.env("PATH", path);
+            }
+        }
+    }
+    command
+}
+
 #[cfg(not(target_os = "android"))]
 fn run(args: &[&str]) -> Result<Vec<u8>, String> {
-    let out = std::process::Command::new("yt-dlp")
+    let out = program()
         .args(COMMON)
         .args(args)
         .output()

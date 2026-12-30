@@ -1,4 +1,4 @@
-name: Android APK
+name: Сборка
 on:
   push:
     paths-ignore: ["**.md", "docs/**"]
@@ -52,9 +52,48 @@ jobs:
           path: gen/android/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
 
-  # One release that always holds the newest APK, so the download link never changes.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        shell: bash
+        env:
+          # No need to install the Visual C++ runtime on the user's computer.
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          npm install -g @tauri-apps/cli@2.13.1
+          tauri icon icons/icon.png
+          tauri build --no-bundle
+      - name: Pack with yt-dlp, ffmpeg and Deno
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p pack tmp
+          cp target/release/ym-rs.exe pack/
+          curl -fsSL -o pack/yt-dlp.exe https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe
+          curl -fsSL -o tmp/deno.zip https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip
+          curl -fsSL -o tmp/ffmpeg.zip https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip
+          7z x -y -otmp tmp/deno.zip > /dev/null
+          7z x -y -otmp tmp/ffmpeg.zip > /dev/null
+          cp tmp/deno.exe pack/
+          cp tmp/ffmpeg-*/bin/ffmpeg.exe tmp/ffmpeg-*/bin/ffprobe.exe pack/
+          cp tmp/ffmpeg-*/LICENSE.txt pack/ffmpeg-LICENSE.txt
+          cd pack && 7z a ../ym-rs-windows.zip . > /dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ym-rs-windows
+          path: ym-rs-windows.zip
+          if-no-files-found: error
+
+  # One release that always holds the newest files, so the download links never change.
   release:
-    needs: apk
+    needs: [apk, windows]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -63,6 +102,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: ym-rs-apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: ym-rs-windows
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -70,6 +112,6 @@ jobs:
         run: |
           cp "$(find . -name '*.apk' | head -n 1)" ym-rs.apk
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest ym-rs.apk --target "$GITHUB_SHA" --latest \
-            --title "ym-rs для Android" \
-            --notes "Скачайте ym-rs.apk и откройте на телефоне (Android 8+, arm64). Если поверх старой версии не устанавливается, удалите старую."
+          gh release create latest ym-rs.apk ym-rs-windows.zip --target "$GITHUB_SHA" --latest \
+            --title "ym-rs" \
+            --notes "Android 8+ (arm64): ym-rs.apk. Если поверх старой версии не устанавливается, удалите старую. Windows 10/11: распакуйте ym-rs-windows.zip и запустите ym-rs.exe."

@@ -8,15 +8,11 @@
 
 ## [⬇️ Скачать для Android (APK)](https://github.com/pipiskin123/ym_rs/releases/latest/download/ym-rs.apk)
 
-[Все файлы и дата сборки](https://github.com/pipiskin123/ym_rs/releases/latest) · [Установка](#установка-на-android) · [Запуск на компьютере](#запуск-на-компьютере)
+## [⬇️ Скачать для Windows (ZIP)](https://github.com/pipiskin123/ym_rs/releases/latest/download/ym-rs-windows.zip)
+
+[Все файлы и дата сборки](https://github.com/pipiskin123/ym_rs/releases/latest) · [Установка](#установка-на-android) · [Windows](#установка-на-windows) · [Запуск из исходников](#запуск-из-исходников)
 
 </div>
-
-| Компьютер: экран субтитров | Android: субтитры |
-|:---:|:---:|
-| <img src="docs/pc.png" width="560" alt="Экран субтитров на компьютере"> | <img src="docs/android.png" width="220" alt="Субтитры на телефоне"> |
-
-<sub>На снимках тестовые данные.</sub>
 
 ## Что умеет
 
@@ -36,9 +32,18 @@
 2. Откройте скачанный `ym-rs.apk` и разрешите установку из браузера.
 3. Если приложение уже стоит и новая версия не устанавливается, удалите старую. Вход придётся выполнить заново.
 
-## Запуск на компьютере
+## Установка на Windows
 
-Готовых файлов для компьютера пока нет, программа собирается из исходников. Нужен [Rust](https://rustup.rs).
+Нужна Windows 10 или 11 (64-бит).
+
+1. Скачайте `ym-rs-windows.zip` и распакуйте в любую папку.
+2. Запустите `ym-rs.exe`. Если Windows покажет «Windows защитила ваш компьютер», нажмите «Подробнее» → «Выполнить в любом случае»: у программы нет платной цифровой подписи.
+
+yt-dlp, ffmpeg и Deno уже лежат в архиве, не удаляйте их из папки. Если окно не открывается, установите [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/).
+
+## Запуск из исходников
+
+Для Linux и macOS готовых файлов нет. Нужен [Rust](https://rustup.rs).
 
 Debian/Ubuntu:
 
@@ -84,4 +89,4 @@ Arch:
 
     cargo test
 
-APK собирает GitHub Actions (`.github/workflows/android.yml`) после каждого изменения кода и выкладывает в [Releases](https://github.com/pipiskin123/ym_rs/releases/latest). Код для Android лежит в `android-extra/` и `src/mobile.rs`.
+APK и архив для Windows собирает GitHub Actions (`.github/workflows/android.yml`) после каждого изменения кода и выкладывает в [Releases](https://github.com/pipiskin123/ym_rs/releases/latest). Код для Android лежит в `android-extra/` и `src/mobile.rs`.
