@@ -32,6 +32,18 @@ jobs:
           tauri android init --ci
           tauri icon icons/icon.png
           python3 android-extra/setup.py
+      # With the same key every time, a new version installs over the old one and keeps the sign-in.
+      # The key is a repository secret, never a file in the repository.
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "::warning::Secret ANDROID_KEYSTORE is not set: this APK gets a one-time key"
+          else
+            mkdir -p "$HOME/.android"
+            echo "$KEYSTORE" | base64 -d > "$HOME/.android/debug.keystore"
+          fi
       - name: Build
         run: tauri android build --debug --apk --target aarch64
       - uses: actions/upload-artifact@v4
