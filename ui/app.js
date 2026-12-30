@@ -79,13 +79,10 @@ function render() {
     li.dataset.id = t.id;
     li.className = queue[index]?.id === t.id ? 'current' : '';
     li.onclick = () => { queue = tracks; history = []; play(i); };
-    const external = el('div', 'track-sources',
-      ...[['spotify', 'Spotify'], ['soundcloud', 'SoundCloud'], ['youtube', 'YouTube Music'], ['deezer', 'Deezer']].map(([service, label]) =>
-        link(label, () => searchService(service, fullName(t)))));
     li.append(el('div', 'row', picture(t.cover),
       el('div', 'names', el('span', 'title', t.title), el('div', 'by', ...artistLinks(t.artists))),
       el('div', 'from', albumLink(t.album)),
-      clock(t.duration_ms / 1000), external));
+      clock(t.duration_ms / 1000)));
     fragment.append(li);
   });
   $('tracks').replaceChildren(fragment);
@@ -135,6 +132,7 @@ async function play(i, remember = true) {
     paintSeek();
     say('');
     started = true;
+    fetchAhead();
     if (t.batch !== undefined) {
       $('waveTrack').replaceChildren(...trackInfo(t));
       feedback('trackStarted', t);
@@ -142,6 +140,20 @@ async function play(i, remember = true) {
     }
   } catch {}
   if (queue[index] === t) loading = false;
+}
+
+let aheadTimer = 0;
+function fetchAhead() {
+  clearTimeout(aheadTimer);
+  aheadTimer = setTimeout(() => {
+    const t = queue[index + 1];
+    if (!t || repeat === 'one' || $('shuffle').classList.contains('on')) return;
+    let quality = 192;
+    try { quality = Number(localStorage.getItem('audioQuality')) || 192; } catch {}
+    const d = t.ext;
+    if (!d) invoke('prefetch', { id: String(t.id), quality }).catch(() => {});
+    else if (d.service !== 'audius') invoke('prefetch_external', { service: d.service, id: String(d.link || d.id || ''), query: `${d.artist} ${d.title}`.trim() }).catch(() => {});
+  }, 5000);
 }
 
 function showTracks(list) {
@@ -220,7 +232,8 @@ $('searchForm').onsubmit = (e) => {
   e.preventDefault();
   const text = $('query').value.trim();
   if (/^https:\/\/(www\.|m\.)?soundcloud\.com\/\S+$/i.test(text)) return playList(...((d) => [[d], d])({ service: 'soundcloud', title: text.split('/').pop(), artist: 'SoundCloud', link: text }));
-  show('search', { text });
+  if (/^https:\/\/\S+$/i.test(text)) return importLink(text).catch(() => {});
+  searchTracks(text);
 };
 // Other services add "feat.", "Remastered" and the like, which can leave Yandex with no results.
 const bare = (name) => name.replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/\s(feat\.?|ft\.)\s.*$/i, '')
@@ -346,36 +359,39 @@ function saveImports(next) {
   return true;
 }
 
+// A link brings the names; the sound is found only when a track is played.
+async function importLink(link) {
+  say('Импортирую…');
+  const mine = generation;
+  const got = await run('import_playlist', { link });
+  const service = got.service.split('_')[0];
+  const tracks = got.tracks.map((t) => (service === 'yandex'
+    ? { service, title: t.title, artist: t.artists.map((a) => a.name).join(', '), album: t.album?.name ?? '', cover: t.cover ? sized(t.cover, 100) : '', seconds: Math.round(t.duration_ms / 1000), track: t }
+    : { service, title: service === 'youtube' ? plain(t.title) : t.title, artist: t.artist ?? '', album: t.album ?? '', cover: t.cover ?? '', seconds: t.seconds, id: t.id }));
+  // A single track goes to the likes, a list gets its own tab.
+  if (/_(video|track)$/.test(got.service)) {
+    if (!localLikes.some((x) => sameTrack(x, tracks[0]))) toggleLocal(tracks[0]);
+    if (mine === generation) showLocalLikes();
+    return;
+  }
+  // Importing the same link again refreshes that playlist.
+  const saved = saveImports([...imports.filter((p) => p.link !== link), { link, title: got.title, tracks }]);
+  if (saved && mine === generation) showImport(imports.length - 1);
+}
+
 function likeTabs(active) {
   const tab = (text, key, action) => {
     const button = el('button', active === key ? 'on' : '', text);
     button.onclick = action;
     return button;
   };
-  const input = Object.assign(document.createElement('input'), { placeholder: 'Ссылка на плейлист или трек YouTube', autocomplete: 'off' });
+  const input = Object.assign(document.createElement('input'), { placeholder: 'Ссылка на плейлист, альбом или трек', autocomplete: 'off' });
   const add = el('button', '', 'Импортировать');
   add.onclick = async () => {
     const link = input.value.trim();
     if (!link) return say('Вставьте ссылку');
     add.disabled = true;
-    say('Импортирую…');
-    const mine = generation;
-    try {
-      const got = await run('import_playlist', { link });
-      if (got.service === 'youtube_video') {
-        const t = got.tracks[0];
-        const d = { service: 'youtube', title: t.title, artist: t.artist, album: '', cover: t.cover ?? '', id: t.id };
-        if (!localLikes.some((x) => sameTrack(x, d))) toggleLocal(d);
-        if (mine === generation) showLocalLikes();
-        return;
-      }
-      const tracks = got.tracks.map((t) => (got.service === 'yandex'
-        ? { service: 'yandex', title: t.title, artist: t.artists.map((a) => a.name).join(', '), album: t.album?.name ?? '', cover: t.cover ? sized(t.cover, 100) : '', seconds: Math.round(t.duration_ms / 1000), track: t }
-        : { service: got.service, title: got.service === 'youtube' ? plain(t.title) : t.title, artist: t.artist ?? '', album: t.album ?? '', cover: t.cover ?? '', seconds: t.seconds, id: t.id }));
-      // Importing the same link again refreshes that playlist.
-      const saved = saveImports([...imports.filter((p) => p.link !== link), { link, title: got.title, tracks }]);
-      if (saved && mine === generation) showImport(imports.length - 1);
-    } catch {} finally { add.disabled = false; }
+    try { await importLink(link); } catch {} finally { add.disabled = false; }
   };
   input.onkeydown = (e) => { if (e.key === 'Enter') add.click(); };
   $('head').replaceChildren(
@@ -411,88 +427,37 @@ function showLikes() {
 function showLocalLikes() {
   view('list');
   likeTabs('local');
-  const note = () => say(localLikes.length ? '' : 'Пока пусто: нажмите ♡ в результатах поиска');
+  const note = () => say(localLikes.length ? '' : 'Пока пусто: вставьте выше ссылку на трек или плейлист');
   $('tracks').replaceChildren(...localLikes.map((d) => externalRow(d, note, localLikes)));
   note();
 }
 
-// Results from other services are listed here; a click plays the match from Yandex.
+// Titles from web pages carry HTML entities.
 const plain = (text) => new DOMParser().parseFromString(text ?? '', 'text/html').documentElement.textContent;
-// Asks every service at once; one that fails or has no key is simply skipped.
-async function searchEverywhere(query) {
-  view('list');
-  const mine = generation;
-  $('head').hidden = true;
-  $('tracks').replaceChildren();
-  say('Ищу везде…');
-  const services = ['audius', 'deezer', 'apple', 'soundcloud', 'spotify', 'youtube'];
-  const answers = await Promise.allSettled(services.map((service) => invoke('external_search', { service, query })));
-  if (mine !== generation) return;
-  const lists = answers.map((answer, n) => (answer.value ?? []).map((d) => ({
-    service: services[n],
-    title: services[n] === 'youtube' ? plain(d.title) : d.title,
-    artist: d.artist ?? '', album: d.album ?? '', cover: d.cover ?? '', seconds: d.seconds, preview: d.preview, id: d.id, link: d.link,
-  })));
-  // Take results in turn from each service and drop repeats.
-  const found = new Map();
-  for (let i = 0; lists.some((list) => i < list.length); i++) {
-    for (const d of lists.map((list) => list[i]).filter(Boolean)) {
-      const key = `${d.service === 'audius' ? 'audius|' : ''}${letters(d.artist)}|${letters(bare(d.title))}`;
-      if (!found.has(key)) found.set(key, d);
-    }
-  }
-  const skipped = services.filter((_, n) => !answers[n].value).map((s) => SERVICE_NAMES[s]);
-  say(skipped.length ? `Без ответа или без ключа: ${skipped.join(', ')}` : found.size ? '' : 'Ничего не найдено');
-  const rows = [...found.values()].map((d) => ({ ...d, album: SERVICE_NAMES[d.service] }));
-  $('tracks').replaceChildren(...rows.map((d) => externalRow(d, undefined, rows)));
-  $('list').scrollTop = 0;
-}
-async function searchService(service, query) {
-  if (service === 'all') return searchEverywhere(query);
-    view('list');
-  const mine = generation;
-  $('head').hidden = true;
-  $('tracks').replaceChildren();
-  say('Ищу…');
-  let found = service === 'vk' ? null : await run('external_search', { service, query });
-  if (mine !== generation) return;
-  // Without a key the results come from YouTube.
-  if (found === null) {
-    say('Ищу на YouTube…');
-    found = await run('youtube_search', { query });
-    if (mine !== generation) return;
-    service = 'youtube';
-  }
-  say(found.length ? '' : 'Ничего не найдено');
-  const rows = found.map((d) => ({
-    service,
-    // YouTube titles carry HTML entities.
-    title: service === 'youtube' ? plain(d.title) : d.title,
-    artist: d.artist ?? '', album: d.album ?? '', cover: d.cover ?? '', seconds: d.seconds, preview: d.preview, id: d.id, link: d.link,
-  }));
-  $('tracks').replaceChildren(...rows.map((d) => externalRow(d, undefined, rows)));
-  $('list').scrollTop = 0;
-}
-document.querySelectorAll('[data-key]').forEach((box) => {
-  const service = box.dataset.key;
-  const value = (part) => box.querySelector(`[data-part="${part}"]`)?.value ?? '';
-  box.querySelector('[data-get]').onclick = () => run('open_key_page', { service });
-  box.querySelector('[data-save]').onclick = async () => {
-    await run('save_key', { service, id: value('id'), secret: value('secret') });
-    box.querySelectorAll('input').forEach((input) => { input.value = ''; });
-    say('Ключ сохранён');
-  };
-});
 
-// Searches for the typed text, or for the current track if the field is empty.
-$('findIn').onclick = (e) => {
-  const service = e.target.dataset.service;
-  if (!service) return;
-  const t = queue[index];
-  const query = $('query').value.trim() || (t ? fullName(t) : '');
-  if (!query) return say('Введите название трека в поиске');
-  searchService(service, query);
-};
+// Other services are searched only among what was imported from them: by title, artist and album.
+function importedMatches(text) {
+  const words = text.split(/\s+/).map(letters).filter(Boolean);
+  if (!words.length) return [];
+  const seen = new Set();
+  return [...localLikes, ...imports.flatMap((p) => p.tracks)].filter((d) => {
+    const all = letters(`${d.artist} ${d.title} ${d.album ?? ''}`);
+    const key = `${d.service}|${letters(d.artist)}|${letters(d.title)}`;
+    if (d.service === 'yandex' || seen.has(key) || !words.every((w) => all.includes(w))) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+async function searchTracks(text) {
+  const found = importedMatches(text);
+  const mine = generation + 1; // the number view() is about to give this screen
+  try { await show('search', { text }); } catch { if (mine !== generation || !found.length) return; $('tracks').replaceChildren(); say(''); }
+  if (mine !== generation || !found.length) return;
+  $('tracks').prepend(el('li', 'group', 'Из импорта'), ...found.map((d) => externalRow(d, undefined, found)), el('li', 'group', 'Яндекс Музыка'));
+  say('');
+}
+
 $('likes').onclick = () => showLikes();
 $('eqButton').onclick = () => { $('eq').hidden = !$('eq').hidden; };
 $('toggle').onclick = () => run('toggle');
@@ -685,8 +650,8 @@ $('lyricShift').oninput = () => {
 function centerActiveLyric(node, instant = false) {
   const container = $('lyrics');
   if (!container || !node) return;
-  // On the phone the current line stays near the top, with the coming lines below it.
-  const above = android ? container.clientHeight * 0.16 : (container.clientHeight - node.offsetHeight) / 2;
+  // On the phone the current line stays a little above the middle.
+  const above = android ? (container.clientHeight - node.offsetHeight) * 0.4 : (container.clientHeight - node.offsetHeight) / 2;
   // offsetTop counts from <main>, so the list's own place in it is taken away.
   const targetTop = Math.max(0, node.offsetTop - container.offsetTop - above);
   if (Math.abs(container.scrollTop - targetTop) < 2) return;

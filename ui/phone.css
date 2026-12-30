@@ -71,7 +71,7 @@ html.android #waveCover img { width: min(42vw, 190px); scale: calc(1 + var(--bea
 body.player-open #player { translate: 0 0; visibility: visible; transition: translate .42s cubic-bezier(.2,.8,.2,1); }
 body.still #player { transition: none; }
 #playerBack { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
-#playerBack img { width: 100%; height: 100%; object-fit: cover; filter: blur(60px) saturate(1.5); scale: calc(1.3 + var(--beat, 0) * .22); opacity: calc(.45 + var(--beat, 0) * .4); }
+#playerBack img { position: absolute; left: 40%; top: 40%; width: 20%; height: 20%; object-fit: cover; filter: blur(12px) saturate(1.5); will-change: transform, opacity; transform: scale(calc(6.5 + var(--beat, 0) * 1.1)); opacity: calc(.45 + var(--beat, 0) * .4); }
 #playerBack::after { content: ""; position: absolute; inset: 0; background: linear-gradient(color-mix(in srgb, var(--bg) 25%, transparent), color-mix(in srgb, var(--bg) 72%, transparent)); }
 #player button { border: 0; background: transparent; box-shadow: none; }
 .pl-top { display: flex; align-items: center; min-height: 40px; }

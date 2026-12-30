@@ -161,6 +161,55 @@
     $('plRepeat').classList.toggle('on', $('repeat').classList.contains('on'));
     $('plRepeat').dataset.mark = $('repeat').textContent.includes('1') ? '1' : '';
   }
+  // A swipe closes: to the side on the lyrics, down on the full player.
+  const swipe = (node, down, done) => {
+    let x = 0, y = 0, moved = 0, way = null;
+    const back = () => { node.style.transition = 'translate .2s'; node.style.translate = ''; setTimeout(() => { node.style.transition = ''; }, 220); };
+    node.addEventListener('touchstart', (e) => {
+      way = e.touches.length === 1 && !e.target.closest('input') && (!down || node.scrollTop <= 0) ? '' : 'no';
+      ({ clientX: x, clientY: y } = e.touches[0]);
+      moved = 0;
+    }, { passive: true });
+    node.addEventListener('touchmove', (e) => {
+      if (way === 'no') return;
+      const dx = e.touches[0].clientX - x, dy = e.touches[0].clientY - y;
+      if (!way) {
+        if (Math.hypot(dx, dy) < 12) return;
+        way = (down ? dy > Math.abs(dx) : Math.abs(dx) > Math.abs(dy) * 1.3) ? 'yes' : 'no';
+        if (way === 'no') return;
+      }
+      e.preventDefault();
+      moved = down ? Math.max(dy, 0) : dx;
+      node.style.transition = 'none';
+      node.style.translate = down ? `0 ${moved}px` : `${moved}px 0`;
+    }, { passive: false });
+    const end = () => {
+      if (way !== 'yes') return;
+      way = 'no';
+      back();
+      if (Math.abs(moved) > (down ? 110 : 80)) done();
+    };
+    node.addEventListener('touchend', end);
+    node.addEventListener('touchcancel', () => { moved = 0; end(); });
+  };
+  const leaveWords = () => { if (document.body.classList.contains('words')) $('lyricsButton').click(); };
+  swipe($('lyrics'), false, leaveWords);
+  swipe(player, true, close);
+  // The Back gesture leaves the lyrics too.
+  let inWords = false, wordsTimer = 0;
+  new MutationObserver(() => {
+    const now = document.body.classList.contains('words');
+    if (now === inWords) return;
+    inWords = now;
+    clearTimeout(wordsTimer);
+    // Waits for the player's own step back to finish.
+    wordsTimer = setTimeout(() => {
+      if (inWords) window.history.pushState({ words: true }, '');
+      else if (window.history.state?.words) window.history.back();
+    }, 150);
+  }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  addEventListener('popstate', () => { if (!window.history.state?.words) leaveWords(); });
+
   setInterval(() => { if (!document.hidden) { render(); mark(); } }, 250);
   document.addEventListener('viewchange', () => { render(); mark(); });
 })();

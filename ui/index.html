@@ -14,8 +14,7 @@
 <div id="wallpaper" aria-hidden="true"></div>
 <header>
   <div id="brand"><i></i>ym-rs</div>
-  <form id="searchForm"><input id="query" placeholder="Поиск треков" autocomplete="off"><button>Найти</button></form>
-  <div id="findIn" title="Искать на другой площадке"><button type="button" data-service="all">Везде</button><button type="button" data-service="audius">Audius</button><button type="button" data-service="spotify">Spotify</button><button type="button" data-service="soundcloud">SoundCloud</button><button type="button" data-service="youtube">YouTube</button><button type="button" data-service="deezer">Deezer</button><button type="button" data-service="apple">Apple Music</button><button type="button" data-service="vk">VK</button></div>
+  <form id="searchForm"><input id="query" placeholder="Название, альбом или ссылка" autocomplete="off"><button>Найти</button></form>
   <button id="waveButton"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2l2-6 4 13 4-15 3 11 1-3h2"/></svg>Моя волна</button>
   <button id="likes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20S3.5 15 3.5 9a4.5 4.5 0 0 1 8.5-2 4.5 4.5 0 0 1 8.5 2c0 6-8.5 11-8.5 11Z"/></svg>Мне нравится</button>
   <button id="chart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>Чарт</button>
@@ -103,10 +102,6 @@
       <p class="hint">Если слова подсвечиваются раньше голоса, двигайте влево, если позже — вправо.</p>
       <label>Анимация субтитров <select id="lyricAnim"><option value="karaoke">Караоке — подсветка слов</option><option value="rise">Плавное появление</option><option value="slide">Сдвиг и появление</option><option value="glow">Неоновое свечение</option><option value="none">Без анимации</option></select></label>
       <small>Клавиши: пробел — пауза, ← → — перемотка, Shift+← → — треки, ↑ ↓ — громкость, M — без звука, 0–9 — прыжок по треку.</small>
-    </section>
-    <section id="searchKeys"><h3>Ключи поиска</h3><p class="hint">Audius, Deezer и Apple Music ищутся без ключа.</p>
-      <div data-key="spotify"><label><b>Spotify</b><button type="button" data-get>Получить ключ</button></label><p class="hint">Нужен Premium на аккаунте разработчика. Создайте приложение с Web API и скопируйте оба значения.</p><label>Client ID <input type="password" data-part="id" autocomplete="off"></label><label>Client Secret <input type="password" data-part="secret" autocomplete="off"></label><button type="button" data-save>Сохранить</button></div>
-      <div data-key="youtube"><label><b>YouTube</b><button type="button" data-get>Получить ключ</button></label><p class="hint">Включите YouTube Data API v3 и создайте API-ключ в разделе Credentials. Дневной лимит поиска небольшой.</p><label>API-ключ <input type="password" data-part="id" autocomplete="off"></label><button type="button" data-save>Сохранить</button></div>
     </section>
     <section id="customCss"><h3>Свой CSS</h3><textarea id="css" rows="7" spellcheck="false" placeholder="Свой CSS"></textarea><button id="saveCss">Сохранить CSS</button></section>
   </div>

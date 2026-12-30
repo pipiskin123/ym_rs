@@ -20,9 +20,16 @@ struct App {
     api: Mutex<Option<Api>>,
     /// Number of the latest play request, so a slow download cannot replace a newer one.
     request: AtomicU64,
+    /// The next track, downloaded before it is asked for.
+    ahead: Mutex<Option<(String, Vec<u8>)>>,
 }
 
 impl App {
+    fn take(&self, key: &str) -> Option<Vec<u8>> {
+        let mut ahead = self.ahead.lock().unwrap();
+        ahead.take_if(|(k, _)| k == key).map(|(_, data)| data)
+    }
+
     fn api(&self) -> Result<Api, String> {
         self.api.lock().unwrap().clone().ok_or_else(|| "Сначала войдите по токену".into())
     }
@@ -265,7 +272,7 @@ async fn external_search(service: String, query: String) -> Result<Option<Vec<se
 
 #[tauri::command]
 async fn import_playlist(app: State<'_, App>, link: String) -> Result<serde_json::Value, String> {
-    let (service, owner, id) = import::parse_link(&link).ok_or("Нужна ссылка на плейлист (Яндекс, Deezer, YouTube, Spotify) или на трек YouTube")?;
+    let (service, owner, id) = import::parse_link(&link).ok_or("Нужна ссылка на плейлист (Яндекс, Deezer, YouTube, Spotify), альбом или трек (Deezer, Spotify, SoundCloud, YouTube)")?;
     let (title, tracks) = if service == "yandex" {
         let (title, tracks) = app.api()?.shared(&owner, &id).await?;
         (title, serde_json::to_value(tracks).map_err(|e| e.to_string())?)
@@ -340,7 +347,10 @@ mod tests {
 async fn play_external(app: State<'_, App>, player: State<'_, Player>, service: String, id: String, query: String) -> Result<bool, String> {
     let number = app.request.fetch_add(1, Ordering::SeqCst) + 1;
     let target = ytdlp::target(&service, &id, &query)?;
-    let data = tauri::async_runtime::spawn_blocking(move || ytdlp::audio(&target)).await.map_err(|e| e.to_string())??;
+    let data = match app.take(&target) {
+        Some(data) => data,
+        None => tauri::async_runtime::spawn_blocking(move || ytdlp::audio(&target)).await.map_err(|e| e.to_string())??,
+    };
     if app.request.load(Ordering::SeqCst) != number {
         return Ok(false);
     }
@@ -398,16 +408,40 @@ async fn play_audius(app: State<'_, App>, player: State<'_, Player>, id: String)
     Ok(true)
 }
 
+fn bitrate(quality: Option<u64>) -> u64 {
+    match quality.unwrap_or(192) {
+        128 => 128,
+        192 => 192,
+        _ => 320,
+    }
+}
+
+#[tauri::command]
+async fn prefetch(app: State<'_, App>, id: String, quality: Option<u64>) -> Result<(), String> {
+    let bitrate = bitrate(quality);
+    let data = app.api()?.audio(&id, bitrate).await?;
+    *app.ahead.lock().unwrap() = Some((format!("{id}:{bitrate}"), data));
+    Ok(())
+}
+
+#[tauri::command]
+async fn prefetch_external(app: State<'_, App>, service: String, id: String, query: String) -> Result<(), String> {
+    let target = ytdlp::target(&service, &id, &query)?;
+    let key = target.clone();
+    let data = tauri::async_runtime::spawn_blocking(move || ytdlp::audio(&target)).await.map_err(|e| e.to_string())??;
+    *app.ahead.lock().unwrap() = Some((key, data));
+    Ok(())
+}
+
 /// Returns false when a newer request has replaced this one.
 #[tauri::command]
 async fn play(app: State<'_, App>, player: State<'_, Player>, id: String, quality: Option<u64>) -> Result<bool, String> {
     let number = app.request.fetch_add(1, Ordering::SeqCst) + 1;
-    let bitrate = match quality.unwrap_or(192) {
-        128 => 128,
-        192 => 192,
-        _ => 320,
+    let bitrate = bitrate(quality);
+    let data = match app.take(&format!("{id}:{bitrate}")) {
+        Some(data) => data,
+        None => app.api()?.audio(&id, bitrate).await?,
     };
-    let data = app.api()?.audio(&id, bitrate).await?;
     if app.request.load(Ordering::SeqCst) != number {
         return Ok(false);
     }
@@ -420,7 +454,7 @@ fn toggle(player: State<Player>) {
     player.toggle()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn seek(player: State<Player>, seconds: f64) -> Result<(), String> {
     player.seek(seconds)
 }
@@ -430,12 +464,12 @@ fn volume(player: State<Player>, value: f32) {
     player.set_volume(value)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn status(player: State<Player>) -> (f64, bool, bool) {
     player.status()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn levels(player: State<Player>) -> Vec<f32> {
     player.levels()
 }
@@ -484,7 +518,7 @@ pub fn run() {
             app.manage(Player::new()?);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![login, restore, search, likes, play, toggle, seek, volume, status, set_eq, levels, media_state, custom_css, save_css, wave, wave_feedback, wave_settings, liked_ids, mark, playlists, playlist, album, artist, chart, lyrics, open_service, login_yandex, external_search, save_key, open_key_page, play_preview, play_audius, play_external, youtube_search, import_playlist])
+        .invoke_handler(tauri::generate_handler![login, restore, search, likes, play, toggle, seek, volume, status, set_eq, levels, media_state, custom_css, save_css, wave, wave_feedback, wave_settings, liked_ids, mark, playlists, playlist, album, artist, chart, lyrics, open_service, login_yandex, external_search, save_key, open_key_page, play_preview, play_audius, play_external, youtube_search, import_playlist, prefetch, prefetch_external])
         .run(tauri::generate_context!())
         .expect("cannot start the application");
 }

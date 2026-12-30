@@ -251,3 +251,15 @@ html.android #lyrics p.timed { filter: none; transition: opacity .3s; }
 html.android #lyrics p.timed.near { filter: blur(2.5px); }
 html.android #lyrics p.timed.next { filter: blur(1.8px); }
 html.android #lyrics p.timed.active { filter: none; }
+
+#tracks li.group { list-style: none; padding: 14px 12px 6px; font-weight: 700; opacity: .6; pointer-events: none; }
+/* Long lists draw only the rows on screen. */
+#tracks li:not(.group) { content-visibility: auto; contain-intrinsic-size: auto 60px; }
+
+/* Phone lyrics: a soft shadow instead of a blur filter, which was redrawn on every scroll. */
+html.android #lyrics { padding-top: 38vh; touch-action: pan-y; }
+html.android body:not(.effects-off):not(.low-power) #lyrics p.timed { filter: none; opacity: .5; color: transparent; text-shadow: 0 0 6px var(--text); }
+html.android body:not(.effects-off):not(.low-power) #lyrics p.timed.active { opacity: 1; color: var(--text); text-shadow: none; }
+html.android body:not(.effects-off):not(.low-power) #lyrics p.timed.active .lyric-word { filter: none; transition: opacity .18s; color: transparent; text-shadow: 0 0 6px var(--text); }
+html.android body:not(.effects-off):not(.low-power) #lyrics p.timed.active .sung { color: var(--text); text-shadow: none; }
+html.android body:not(.effects-off):not(.low-power) #lyrics p.timed.active .word-active { opacity: 1; color: var(--ink, var(--accent)); text-shadow: none; }

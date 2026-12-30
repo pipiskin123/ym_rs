@@ -1,7 +1,7 @@
 // The beat of what is playing, from 0 to 1, for the backgrounds.
 let beatLevel = 0;
 (() => {
-  let average = 0, asking = false;
+  let average = 0, asking = false, sent = '';
   setInterval(async () => {
     // Playing something else: the wave screen then offers to switch to the wave.
     document.body.classList.toggle('other-queue', index >= 0 && queue !== waveQueue);
@@ -21,6 +21,9 @@ let beatLevel = 0;
     average += (low - average) * .12;
     beatLevel = Math.max(hit, beatLevel * .78);
     if (beatLevel < .01) beatLevel = 0;
-    for (const id of ['wallpaper', 'player', 'wave']) $(id)?.style.setProperty('--beat', beatLevel.toFixed(2));
+    const value = beatLevel.toFixed(2);
+    if (value === sent) return;
+    sent = value;
+    for (const id of ['wallpaper', 'player', 'wave']) $(id)?.style.setProperty('--beat', value);
   }, 55);
 })();
