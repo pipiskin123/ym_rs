@@ -38,3 +38,16 @@
     }
   };
 })();
+// The strips around the page take the theme's background.
+(() => {
+  if (!android) return;
+  let sent = '';
+  const paint = () => {
+    let color = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+    if (/^#[0-9a-f]{3}$/i.test(color)) color = `#${[...color.slice(1)].map((c) => c + c).join('')}`;
+    if (color === sent || !/^#[0-9a-f]{6}$/i.test(color)) return;
+    sent = color;
+    invoke('bar_color', { color }).catch(() => { sent = ''; });
+  };
+  setInterval(paint, 700);
+})();

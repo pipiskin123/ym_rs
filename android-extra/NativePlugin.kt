@@ -4,12 +4,15 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.view.KeyEvent
+import android.view.View
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import androidx.core.view.WindowCompat
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
@@ -19,6 +22,7 @@ import app.tauri.plugin.Plugin
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
+import java.io.File
 import java.lang.ref.WeakReference
 import kotlin.concurrent.thread
 
@@ -30,6 +34,11 @@ class YtdlpArgs {
 @InvokeArg
 class UrlArgs {
   lateinit var url: String
+}
+
+@InvokeArg
+class BarsArgs {
+  lateinit var color: String
 }
 
 @InvokeArg
@@ -45,24 +54,60 @@ class MediaArgs {
 @TauriPlugin
 class NativePlugin(private val activity: Activity) : Plugin(activity) {
   private val lock = Any()
+  private val updateLock = Any()
   private var updated = false
 
   override fun load(webView: WebView) {
     PlaybackService.page = WeakReference(webView)
     // Unpacking Python takes a while the first time, so it starts before the first track.
-    thread { runCatching { prepare() } }
+    thread {
+      runCatching { prepare() }
+      // Sites change often, so yt-dlp is refreshed once a day, without holding up any track.
+      val store = activity.getSharedPreferences("ytdlp", 0)
+      if (System.currentTimeMillis() - store.getLong("updated", 0) > 86_400_000L) {
+        Thread.sleep(20_000)
+        if (update()) store.edit().putLong("updated", System.currentTimeMillis()).apply()
+      }
+    }
   }
 
   private fun prepare() = synchronized(lock) {
     val context = activity.applicationContext
     YoutubeDL.getInstance().init(context)
     FFmpeg.getInstance().init(context)
-    // The bundled yt-dlp is old and sites change often. Without a connection it is retried later.
-    if (!updated) {
-      updated = runCatching {
-        YoutubeDL.getInstance().updateYoutubeDL(context, YoutubeDL.UpdateChannel.STABLE)
-      }.isSuccess
+  }
+
+  /** True if this call fetched the news; without a connection it is tried again later. */
+  private fun update(): Boolean = synchronized(updateLock) {
+    if (updated) return false
+    updated = runCatching {
+      YoutubeDL.getInstance().updateYoutubeDL(activity.applicationContext, YoutubeDL.UpdateChannel.STABLE)
+    }.isSuccess
+    updated
+  }
+
+  private fun execute(args: Array<String>): String {
+    val request = YoutubeDLRequest(emptyList<String>())
+    // Kept between tracks, so YouTube's player code is not worked out again every time.
+    request.addOption("--cache-dir", File(activity.cacheDir, "yt-dlp").path)
+    request.addCommands(args.toList())
+    return YoutubeDL.getInstance().execute(request, null, null).out
+  }
+
+  /** The strips behind the status and navigation bars take the theme's background. */
+  @Command
+  fun bars(invoke: Invoke) {
+    val color = Color.parseColor(invoke.parseArgs(BarsArgs::class.java).color)
+    activity.runOnUiThread {
+      val content = activity.findViewById<View>(android.R.id.content)
+      content.setBackgroundColor(color)
+      val light = Color.luminance(color) > 0.5f
+      WindowCompat.getInsetsController(activity.window, content).apply {
+        isAppearanceLightStatusBars = light
+        isAppearanceLightNavigationBars = light
+      }
     }
+    invoke.resolve()
   }
 
   @Command
@@ -71,9 +116,14 @@ class NativePlugin(private val activity: Activity) : Plugin(activity) {
     thread {
       try {
         prepare()
-        val request = YoutubeDLRequest(emptyList<String>()).addCommands(args.toList())
-        val response = YoutubeDL.getInstance().execute(request, null, null)
-        invoke.resolve(JSObject().put("out", response.out))
+        val out = try {
+          execute(args)
+        } catch (e: Throwable) {
+          // An outdated yt-dlp is the usual reason: refresh it and try once more.
+          if (!update()) throw e
+          execute(args)
+        }
+        invoke.resolve(JSObject().put("out", out))
       } catch (e: Throwable) {
         val text = e.message.orEmpty()
         val line = text.lines().lastOrNull { it.startsWith("ERROR") } ?: text.take(160)

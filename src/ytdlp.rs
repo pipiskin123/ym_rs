@@ -1,5 +1,6 @@
 //! Audio only, through yt-dlp: the installed program on a computer, the bundled one on Android.
 //! No shell is involved.
+use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::{atomic::{AtomicU64, Ordering}, OnceLock};
@@ -77,11 +78,44 @@ pub fn target(service: &str, id: &str, query: &str) -> Result<String, String> {
 /// Takes MP3 or AAC, which the player decodes itself. ffmpeg only copies the sound into a
 /// clean file, so it does not need any encoder (many builds come without the MP3 one).
 pub fn audio(target: &str) -> Result<Vec<u8>, String> {
+    // One download per track: a second request waits for the first and takes it from the disk.
+    static BUSY: Mutex<BTreeMap<String, Arc<Mutex<()>>>> = Mutex::new(BTreeMap::new());
+    let turn = BUSY.lock().unwrap().entry(target.to_string()).or_default().clone();
+    let _turn = turn.lock().unwrap_or_else(|e| e.into_inner());
+    let kept = TEMP.get().cloned().or_else(dirs::cache_dir).map(|d| d.join("ym-rs-audio"));
+    let file = kept.as_ref().map(|d| d.join(format!("{:x}", md5::compute(target))));
+    if let Some(data) = file.as_ref().and_then(|f| std::fs::read(f).ok()) {
+        return Ok(data);
+    }
+    let data = download(target)?;
+    if let (Some(dir), Some(file)) = (&kept, &file) {
+        // A failure to keep the track only means it is downloaded again next time.
+        let part = file.with_extension("part");
+        if std::fs::create_dir_all(dir).and_then(|_| std::fs::write(&part, &data)).and_then(|_| std::fs::rename(&part, file)).is_ok() {
+            trim(dir, KEPT);
+        }
+    }
+    Ok(data)
+}
+
+/// How many tracks from other services stay on the disk.
+const KEPT: usize = 40;
+
+fn trim(dir: &std::path::Path, keep: usize) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let mut files: Vec<_> = entries.flatten().filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect();
+    files.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, path) in files.into_iter().skip(keep) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+fn download(target: &str) -> Result<Vec<u8>, String> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let dir = TEMP.get().cloned().unwrap_or_else(std::env::temp_dir).join(format!("ym-rs-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
     std::fs::create_dir(&dir).map_err(|e| e.to_string())?;
     let template = dir.join("a.%(ext)s");
-    let result = run(&["--max-filesize", "150M", "-f", FORMATS, "-x", "--audio-format", "best",
+    let result = run(&["-N", "4", "--max-filesize", "150M", "-f", FORMATS, "-x", "--audio-format", "best",
         "--no-simulate", "--print", "after_move:filepath", "-o", &template.to_string_lossy(), "--", target])
         .and_then(|_| ["m4a", "mp3"].iter().find_map(|ext| std::fs::read(dir.join(format!("a.{ext}"))).ok())
             .ok_or_else(|| "Не удалось получить звук: проверьте, что установлен ffmpeg".to_string()));

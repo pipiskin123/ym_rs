@@ -489,6 +489,16 @@ fn media_state(info: serde_json::Value) -> Result<(), String> {
     Ok(())
 }
 
+/// The colour behind the phone's system bars.
+#[tauri::command(async)]
+fn bar_color(color: String) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    mobile::call("bars", serde_json::json!({ "color": color }))?;
+    #[cfg(not(target_os = "android"))]
+    let _ = color;
+    Ok(())
+}
+
 #[tauri::command]
 fn set_eq(player: State<Player>, gains: [f32; 10]) {
     *player.gains.lock().unwrap() = gains.map(|g| g.clamp(-12.0, 12.0));
@@ -523,7 +533,7 @@ pub fn run() {
             app.manage(Player::new()?);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![login, restore, search, likes, play, toggle, seek, volume, status, set_eq, levels, media_state, custom_css, save_css, wave, wave_feedback, wave_settings, liked_ids, mark, playlists, playlist, album, artist, chart, lyrics, open_service, login_yandex, external_search, save_key, open_key_page, play_preview, play_audius, play_external, youtube_search, import_playlist, prefetch, prefetch_external, soundcloud_search])
+        .invoke_handler(tauri::generate_handler![login, restore, search, likes, play, toggle, seek, volume, status, set_eq, levels, media_state, custom_css, save_css, wave, wave_feedback, wave_settings, liked_ids, mark, playlists, playlist, album, artist, chart, lyrics, open_service, login_yandex, external_search, save_key, open_key_page, play_preview, play_audius, play_external, youtube_search, import_playlist, prefetch, prefetch_external, soundcloud_search, bar_color])
         .run(tauri::generate_context!())
         .expect("cannot start the application");
 }

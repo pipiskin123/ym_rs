@@ -2,7 +2,7 @@
 (() => {
   const byId = (id) => document.getElementById(id);
   const root = document.documentElement;
-  const look = { design: 'classic', scene: 'cover', dim: 45 };
+  const look = { design: 'classic', scene: 'cover', dim: 45, glass: 18 };
   try { Object.assign(look, JSON.parse(localStorage.getItem('glass'))); } catch {}
   const save = () => { try { localStorage.setItem('glass', JSON.stringify(look)); } catch {} };
   if (look.design === 'glass') look.design = 'mochy';
@@ -45,6 +45,7 @@
     byId('scene').value = look.scene;
     byId('dim').value = look.dim;
     box.style.setProperty('--dim', look.dim / 100);
+    frost();
     box.replaceChildren();
     box.dataset.scene = look.scene;
     URL.revokeObjectURL(address);
@@ -66,6 +67,14 @@
       box.append(...[0, 1, 2].map(() => document.createElement('i')));
     }
   }
+
+  // Frosted panels over the wallpaper; zero turns them solid again.
+  function frost() {
+    byId('glassBlur').value = look.glass;
+    root.style.setProperty('--glass', `${look.glass}px`);
+    if (look.design === 'mochy' && look.glass > 0) root.dataset.glass = ''; else delete root.dataset.glass;
+  }
+  byId('glassBlur').oninput = () => { look.glass = Number(byId('glassBlur').value); frost(); save(); };
 
   picks.forEach((b) => { b.onclick = () => { look.design = b.dataset.designPick; save(); draw(); }; });
   byId('scene').onchange = () => {
