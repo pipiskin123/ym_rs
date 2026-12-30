@@ -131,6 +131,15 @@ async fn login_yandex(app: State<'_, App>) -> Result<String, String> {
 
 #[tauri::command]
 async fn restore(app: State<'_, App>) -> Result<Option<String>, String> {
+    // The page may ask before the app has learned its folder; without it the saved sign-in is missed.
+    #[cfg(target_os = "android")]
+    for _ in 0..50 {
+        if CONFIG.get().is_some() {
+            break;
+        }
+        let pause = || std::thread::sleep(std::time::Duration::from_millis(100));
+        let _ = tauri::async_runtime::spawn_blocking(pause).await;
+    }
     match fs::read_to_string(config_dir().join("token")) {
         Ok(token) => sign_in(&app, token.trim().to_string()).await.map(Some),
         Err(_) => Ok(None),
