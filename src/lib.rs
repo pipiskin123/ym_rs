@@ -431,6 +431,16 @@ fn levels(player: State<Player>) -> Vec<f32> {
     player.levels()
 }
 
+/// What the phone's notification shows. A computer has nothing to do here.
+#[tauri::command(async)]
+fn media_state(info: serde_json::Value) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    mobile::call("media", info)?;
+    #[cfg(not(target_os = "android"))]
+    let _ = info;
+    Ok(())
+}
+
 #[tauri::command]
 fn set_eq(player: State<Player>, gains: [f32; 10]) {
     *player.gains.lock().unwrap() = gains.map(|g| g.clamp(-12.0, 12.0));
@@ -465,7 +475,7 @@ pub fn run() {
             app.manage(Player::new()?);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![login, restore, search, likes, play, toggle, seek, volume, status, set_eq, levels, custom_css, save_css, wave, wave_feedback, wave_settings, liked_ids, mark, playlists, playlist, album, artist, chart, lyrics, open_service, login_yandex, external_search, save_key, open_key_page, play_preview, play_audius, play_external, youtube_search, import_playlist])
+        .invoke_handler(tauri::generate_handler![login, restore, search, likes, play, toggle, seek, volume, status, set_eq, levels, media_state, custom_css, save_css, wave, wave_feedback, wave_settings, liked_ids, mark, playlists, playlist, album, artist, chart, lyrics, open_service, login_yandex, external_search, save_key, open_key_page, play_preview, play_audius, play_external, youtube_search, import_playlist])
         .run(tauri::generate_context!())
         .expect("cannot start the application");
 }

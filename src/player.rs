@@ -42,9 +42,6 @@ impl Player {
         sink.set_volume(*self.volume.lock().unwrap());
         sink.append(spectrum::Tap::new(Equalizer::new(decoder, self.gains.clone()), self.heard.clone()));
         *self.sink.lock().unwrap() = Some(sink);
-        // Playback works without it, only not for long in the background.
-        #[cfg(target_os = "android")]
-        let _ = crate::mobile::call("keepAlive", serde_json::json!({}));
         Ok(())
     }
 

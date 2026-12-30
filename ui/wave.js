@@ -151,7 +151,8 @@ void main(){
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     // Motion off, or silence in a background window: keep the last frame and stop.
     if (calm() || (!playing && !document.hasFocus())) return;
-    timer = setTimeout(() => requestAnimationFrame(draw), !playing ? 100 : document.hasFocus() ? 33 : 100);
+    // The phone gets a slower picture, which keeps it cool.
+    timer = setTimeout(() => requestAnimationFrame(draw), !playing ? (android ? 250 : 100) : !document.hasFocus() ? 100 : android ? 66 : 33);
   }
   const wake = () => { if (timer === null) { last = performance.now(); timer = 0; requestAnimationFrame(draw); } };
   select.addEventListener('change', () => { try { localStorage.setItem('visualizerMode', select.value); } catch {} });

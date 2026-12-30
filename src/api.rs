@@ -80,8 +80,35 @@ pub struct Api {
     token: String,
 }
 
+/// The library's own message ("error sending request") hides the reason, so the cause is added.
 fn err(e: reqwest::Error) -> String {
-    e.without_url().to_string()
+    let e = e.without_url();
+    let mut cause: &dyn std::error::Error = &e;
+    while let Some(next) = cause.source() {
+        cause = next;
+    }
+    if e.is_timeout() {
+        "Нет связи с сервером: он не отвечает".into()
+    } else if e.is_request() || e.is_connect() {
+        format!("Нет связи с сервером, проверьте интернет и VPN ({cause})")
+    } else {
+        e.to_string()
+    }
+}
+
+/// A phone often drops a connection when it changes networks, so a failed send is repeated twice.
+async fn send(request: reqwest::RequestBuilder) -> Result<reqwest::Response, String> {
+    for _ in 0..2 {
+        let Some(copy) = request.try_clone() else { break };
+        match copy.send().await {
+            Err(e) if (e.is_request() || e.is_connect()) && !e.is_timeout() => {
+                let pause = || std::thread::sleep(std::time::Duration::from_millis(800));
+                let _ = tauri::async_runtime::spawn_blocking(pause).await;
+            }
+            answer => return answer.and_then(|r| r.error_for_status()).map_err(err),
+        }
+    }
+    request.send().await.and_then(|r| r.error_for_status()).map_err(err)
 }
 
 fn id_of(v: &Value) -> Option<String> {
@@ -142,6 +169,7 @@ impl Api {
             .user_agent("Yandex-Music-API")
             // Reuse connections for API calls and audio metadata requests.
             .pool_max_idle_per_host(8)
+            .pool_idle_timeout(std::time::Duration::from_secs(15))
             .tcp_nodelay(true)
             .connect_timeout(std::time::Duration::from_secs(10))
             .timeout(std::time::Duration::from_secs(60))
@@ -152,13 +180,10 @@ impl Api {
 
     /// Sends a request to the API host. The token is never sent anywhere else.
     async fn call(&self, request: reqwest::RequestBuilder) -> Result<Value, String> {
-        let response = request
+        let request = request
             .header("Authorization", format!("OAuth {}", self.token))
-            .header("X-Yandex-Music-Client", "YandexMusicAndroid/24023621")
-            .send()
-            .await
-            .and_then(|r| r.error_for_status())
-            .map_err(err)?;
+            .header("X-Yandex-Music-Client", "YandexMusicAndroid/24023621");
+        let response = send(request).await?;
         let mut body: Value = response.json().await.map_err(err)?;
         Ok(body["result"].take())
     }
@@ -308,7 +333,7 @@ impl Api {
             let Ok(result) = self.get(&format!("/tracks/{id}/lyrics"), &query).await else { continue };
             if let Some(url) = result["downloadUrl"].as_str().filter(|u| u.starts_with("https://")) {
                 // The token is not sent to the storage host.
-                let response = self.http.get(url).send().await.and_then(|r| r.error_for_status()).map_err(err)?;
+                let response = send(self.http.get(url)).await?;
                 return response.text().await.map(Some).map_err(err);
             }
         }
@@ -378,7 +403,7 @@ impl Api {
             .and_then(|i| i["downloadInfoUrl"].as_str())
             .ok_or("Нет доступного mp3")?;
         let fetch = |url: String| async move {
-            self.http.get(url).send().await.and_then(|r| r.error_for_status()).map_err(err)
+            send(self.http.get(url)).await
         };
         let xml = fetch(url.to_string()).await?.text().await.map_err(err)?;
         let link = direct_link(&xml).ok_or("Не удалось разобрать ссылку на трек")?;

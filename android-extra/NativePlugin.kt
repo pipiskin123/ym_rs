@@ -10,7 +10,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
-import androidx.core.content.ContextCompat
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
@@ -20,6 +19,7 @@ import app.tauri.plugin.Plugin
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
+import java.lang.ref.WeakReference
 import kotlin.concurrent.thread
 
 @InvokeArg
@@ -32,12 +32,23 @@ class UrlArgs {
   lateinit var url: String
 }
 
+@InvokeArg
+class MediaArgs {
+  var title: String = ""
+  var artist: String = ""
+  var cover: String = ""
+  var duration: Long = 0
+  var position: Long = 0
+  var playing: Boolean = false
+}
+
 @TauriPlugin
 class NativePlugin(private val activity: Activity) : Plugin(activity) {
   private val lock = Any()
   private var updated = false
 
   override fun load(webView: WebView) {
+    PlaybackService.page = WeakReference(webView)
     // Unpacking Python takes a while the first time, so it starts before the first track.
     thread { runCatching { prepare() } }
   }
@@ -71,13 +82,11 @@ class NativePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
-  /** Called when a track starts, so Android does not stop the player in the background. */
+  /** The page says what is playing; the notification and the lock screen show it. */
   @Command
-  fun keepAlive(invoke: Invoke) {
-    // Starting from the background may be refused; a service that already runs stays.
-    runCatching {
-      ContextCompat.startForegroundService(activity, Intent(activity, PlaybackService::class.java))
-    }
+  fun media(invoke: Invoke) {
+    val state = invoke.parseArgs(MediaArgs::class.java)
+    activity.runOnUiThread { PlaybackService.update(activity.applicationContext, state) }
     invoke.resolve()
   }
 

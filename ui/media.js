@@ -1,0 +1,40 @@
+// Android's player in the notification shade and on the lock screen.
+(() => {
+  if (!android) return;
+  let sent = '', sentAt = 0, sentPosition = 0;
+
+  setInterval(() => {
+    const t = queue[index];
+    if (!t || loading || !started) return;
+    const playing = $('toggle').dataset.paused !== 'true';
+    const position_ms = Math.round(getSmoothPosition() * 1000);
+    const state = `${t.id}|${playing}`;
+    // The system counts the time itself, so it hears only about changes and jumps.
+    const expected = sentPosition + (sent.endsWith('true') ? performance.now() - sentAt : 0);
+    if (state === sent && Math.abs(position_ms - expected) < 2500) return;
+    sent = state;
+    sentAt = performance.now();
+    sentPosition = position_ms;
+    invoke('media_state', { info: {
+      title: t.title,
+      artist: t.ext ? t.ext.artist : t.artists.map((a) => a.name).join(', '),
+      cover: t.cover ? sized(t.cover, 400) : '',
+      duration: Math.round(t.duration_ms || 0),
+      position: position_ms,
+      playing,
+    } }).catch(() => { sent = ''; });
+  }, 700);
+
+  // Called from Kotlin when a button outside the app is pressed.
+  window.ymMedia = (action, value) => {
+    const paused = $('toggle').dataset.paused === 'true';
+    if ((action === 'play' && paused) || (action === 'pause' && !paused)) $('toggle').click();
+    if (action === 'next') $('next').click();
+    if (action === 'prev') $('prev').click();
+    if (action === 'seek') {
+      position = lastSyncPos = value / 1000;
+      lastSyncTime = performance.now();
+      run('seek', { seconds: position }).catch(() => {});
+    }
+  };
+})();

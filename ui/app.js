@@ -705,7 +705,7 @@ function clearWordStates(words) {
 
 function stopLyricsLoop() {
   if (lyricsTimer) {
-    cancelAnimationFrame(lyricsTimer);
+    clearTimeout(lyricsTimer);
     lyricsTimer = null;
   }
 }
@@ -715,11 +715,12 @@ function scheduleLyricsTick() {
   stopLyricsLoop();
   if (document.hidden || current !== 'lyrics' || queue[index]?.id !== lyricsFor) return;
   if ($('toggle').dataset.paused === 'true' || loading || ended) return;
-  lyricsTimer = requestAnimationFrame(() => {
+  // Twenty times a second is enough for words and much easier on a phone than every frame.
+  lyricsTimer = setTimeout(() => {
     lyricsTimer = null;
     highlight(false);
     scheduleLyricsTick();
-  });
+  }, 50);
 }
 
 async function showLyrics() {
@@ -905,7 +906,13 @@ const loadCss = async () => {
 };
 loadCss();
 
-invoke('restore').then((name) => {
+// The saved sign-in stays on disk: without a connection it is tried again, not asked for anew.
+const restore = () => invoke('restore').then((name) => {
   if (name === null) $('loginForm').hidden = false;
   else signedIn(name);
-}).catch((e) => { $('loginForm').hidden = false; say(String(e)); });
+}).catch((e) => {
+  say(String(e));
+  if (/40[13]|Токен/.test(String(e))) $('loginForm').hidden = false;
+  else setTimeout(restore, 5000);
+});
+restore();
