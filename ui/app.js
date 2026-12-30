@@ -72,6 +72,30 @@ const albumLink = (album) => (album ? link(album.name, () => openPage('album', a
 const fullName = (t) => `${t.artists.map((a) => a.name).join(', ')} — ${t.title}`;
 const trackInfo = (t) => [el('span', 'title', t.title), ' — ', ...artistLinks(t.artists), ...(t.album ? [' · ', albumLink(t.album)] : [])];
 
+// Adds a track to "Мне нравится" right from a list, without starting it.
+function paintHeart(button, on) {
+  button.textContent = on ? '♥' : '♡';
+  button.title = on ? 'Убрать из «Мне нравится»' : 'Добавить в «Мне нравится»';
+}
+
+function heartButton(t) {
+  const button = el('button', 'fav');
+  const id = String(t.id);
+  paintHeart(button, liked.has(id));
+  button.onclick = async (e) => {
+    e.stopPropagation();
+    const add = !liked.has(id);
+    button.disabled = true;
+    try {
+      await run('mark', { list: 'likes', id, add });
+      if (add) liked.add(id); else liked.delete(id);
+      showLike();
+      say(add ? 'Добавлено в «Мне нравится»' : 'Убрано из «Мне нравится»');
+    } catch {} finally { button.disabled = false; }
+  };
+  return button;
+}
+
 function render() {
   const fragment = document.createDocumentFragment();
   tracks.forEach((t, i) => {
@@ -82,7 +106,7 @@ function render() {
     li.append(el('div', 'row', picture(t.cover),
       el('div', 'names', el('span', 'title', t.title), el('div', 'by', ...artistLinks(t.artists))),
       el('div', 'from', albumLink(t.album)),
-      clock(t.duration_ms / 1000)));
+      clock(t.duration_ms / 1000), heartButton(t)));
     fragment.append(li);
   });
   $('tracks').replaceChildren(fragment);
@@ -546,6 +570,10 @@ function showLike() {
   const t = queue[index];
   const on = t?.ext ? localLikes.some((x) => sameTrack(x, t.ext)) : liked.has(t?.id);
   $('like').textContent = on ? '♥' : '♡';
+  for (const li of $('tracks').children) {
+    const heart = !li.dataset.id?.startsWith('ext:') && li.querySelector('button.fav');
+    if (heart) paintHeart(heart, liked.has(li.dataset.id));
+  }
 }
 
 // The wave keeps its own order, so shuffle and "repeat all" apply to lists only.
