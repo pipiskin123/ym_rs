@@ -1,3 +1,4 @@
+mod native;
 mod api;
 mod eq;
 mod import;
@@ -474,9 +475,42 @@ fn status(player: State<Player>) -> (f64, bool, bool) {
     player.status()
 }
 
+/// What the effects need to know about the music right now.
+#[derive(serde::Serialize)]
+struct Pulse {
+    pulse: f32,
+    bass: f32,
+    strength: f32,
+    hits: i32,
+    bpm: i32,
+}
+
 #[tauri::command(async)]
-fn levels(player: State<Player>) -> Vec<f32> {
-    player.levels()
+fn beat(player: State<Player>, state: State<Mutex<native::Beat>>, paused: bool) -> Pulse {
+    static CLOCK: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let now = CLOCK.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1000.0;
+    let bands = if paused { Vec::new() } else { player.levels() };
+    let mut beat = state.lock().unwrap();
+    beat.hear(&bands, now);
+    Pulse { pulse: beat.pulse, bass: beat.bass, strength: beat.strength, hits: beat.hits, bpm: beat.bpm }
+}
+
+/// A new track has its own tempo.
+#[tauri::command(async)]
+fn beat_reset(state: State<Mutex<native::Beat>>) {
+    state.lock().unwrap().reset();
+}
+
+#[derive(serde::Deserialize)]
+struct Line {
+    words: String,
+    start: f64,
+    length: f64,
+}
+
+#[tauri::command(async)]
+fn word_times(lines: Vec<Line>) -> Vec<Vec<[f64; 2]>> {
+    lines.iter().map(|l| native::word_times(&l.words, l.start, l.length)).collect()
 }
 
 /// What the phone's notification shows. A computer has nothing to do here.
@@ -523,6 +557,7 @@ pub fn run() {
     let builder = builder.plugin(mobile::plugin());
     builder
         .manage(App::default())
+        .manage(Mutex::new(native::Beat::default()))
         .setup(|app| {
             #[cfg(target_os = "android")]
             {
@@ -533,7 +568,7 @@ pub fn run() {
             app.manage(Player::new()?);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![login, restore, search, likes, play, toggle, seek, volume, status, set_eq, levels, media_state, custom_css, save_css, wave, wave_feedback, wave_settings, liked_ids, mark, playlists, playlist, album, artist, chart, lyrics, open_service, login_yandex, external_search, save_key, open_key_page, play_preview, play_audius, play_external, youtube_search, import_playlist, prefetch, prefetch_external, soundcloud_search, bar_color])
+        .invoke_handler(tauri::generate_handler![login, restore, search, likes, play, toggle, seek, volume, status, set_eq, media_state, custom_css, save_css, wave, wave_feedback, wave_settings, liked_ids, mark, playlists, playlist, album, artist, chart, lyrics, open_service, login_yandex, external_search, save_key, open_key_page, play_preview, play_audius, play_external, youtube_search, import_playlist, prefetch, prefetch_external, soundcloud_search, bar_color, beat, beat_reset, word_times])
         .run(tauri::generate_context!())
         .expect("cannot start the application");
 }

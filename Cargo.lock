@@ -4758,6 +4758,7 @@ name = "ym-rs"
 version = "0.6.1"
 dependencies = [
  "base64 0.22.1",
+ "cc",
  "dirs 5.0.1",
  "hmac",
  "md5",

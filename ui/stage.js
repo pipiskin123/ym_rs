@@ -39,31 +39,20 @@
     try { await run('seek', { seconds }); } finally { dragging = false; }
   };
 
-  let shown = null, levels = [];
+  let shown = null, heard = { bass: 0, strength: 0, hits: 0, bpm: 0 }, hits = 0;
   let asking = false, asked = 0, last = 0, frame = 0, bass = 0;
   let painted = -1000, one = '#fc3', two = '#f33';
   // A heart line driven by the music: every drum hit draws one heartbeat.
   const trace = new Array(180).fill(0);
-  let wave = [], average = 0, previous = 0, lastBeat = 0, gaps = [], owed = 0;
+  let wave = [], owed = 0;
   const BEAT = [.08, .14, .08, 0, -.16, .55, 1, .3, -.5, -.18, 0, 0, .1, .22, .25, .16, .06];
 
-  function listen(now, paused) {
-    const low = paused ? 0 : ((levels[0] ?? 0) + (levels[1] ?? 0) + (levels[2] ?? 0) + (levels[3] ?? 0) + (levels[4] ?? 0)) / 5;
-    // A hit is a quick rise of the low notes above their usual level.
-    if (low > average * 1.12 + .03 && low > previous && low > .25 && now - lastBeat > 270) {
-      const gap = now - lastBeat;
-      lastBeat = now;
-      if (gap < 1500) gaps = [...gaps, gap].slice(-12);
-      const strength = Math.min(.55 + (low - average) * 2.5, 1);
-      wave = BEAT.map((v) => v * strength);
-      $('npHeart').animate([{ scale: 1.6 }, { scale: 1 }], 280);
-      if (gaps.length >= 4) {
-        const middle = [...gaps].sort((a, b) => a - b)[gaps.length >> 1];
-        $('npBpm').textContent = Math.round(60000 / middle);
-      }
-    }
-    average += (low - average) * .06;
-    previous = low;
+  function listen() {
+    $('npBpm').textContent = heard.bpm || '—';
+    if (heard.hits === hits) return;
+    hits = heard.hits;
+    wave = BEAT.map((v) => v * heard.strength);
+    $('npHeart').animate([{ scale: 1.6 }, { scale: 1 }], 280);
   }
   const dots = Array.from({ length: 36 }, () => ({ x: Math.random(), y: Math.random(), r: 1 + Math.random() * 3, v: .2 + Math.random() }));
 
@@ -79,8 +68,8 @@
     const t = queue[index];
     if (t === shown) return;
     shown = t;
-    gaps = [];
-    $('npBpm').textContent = '—';
+    heard.bpm = 0;
+    invoke('beat_reset').catch(() => {});
     $('npTitle').textContent = t?.title ?? 'Ничего не играет';
     $('npArtist').textContent = !t ? '' : t.ext ? t.ext.artist : t.artists.map((a) => a.name).join(', ');
     $('npCover').hidden = !t?.cover;
@@ -102,10 +91,10 @@
     if (!asking && now - asked > (calm ? 100 : 33)) {
       asking = true;
       asked = now;
-      invoke('levels').then((v) => { levels = v ?? []; }).catch(() => {}).finally(() => { asking = false; });
+      invoke('beat', { paused }).then((v) => { if (v) heard = v; }).catch(() => {}).finally(() => { asking = false; });
     }
-    listen(now, paused);
-    bass += ((paused ? 0 : ((levels[0] ?? 0) + (levels[1] ?? 0) + (levels[2] ?? 0) + (levels[3] ?? 0)) / 4) - bass) * Math.min(.3 * step, 1);
+    listen();
+    bass += ((paused ? 0 : heard.bass) - bass) * Math.min(.3 * step, 1);
     const still = document.body.classList.contains('still');
     // Set on the cover alone: on the whole window it made every line of the words restyle each frame.
     const art = panel.querySelector('.np-art');

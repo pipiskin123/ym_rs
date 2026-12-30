@@ -10,7 +10,7 @@ main() {
     PATH="$PATH:$HOME/.cargo/bin"
 
     missing=
-    for tool in git cargo cc pkg-config; do
+    for tool in git cargo cc c++ pkg-config; do
         command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
     done
     if command -v pkg-config >/dev/null 2>&1; then

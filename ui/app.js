@@ -792,28 +792,24 @@ async function showLyrics() {
   if (lyricsFor !== t.id) return;
   if (!text) return note('Для этого трека нет текста');
   lines = parseLyrics(text);
+  const words = lines.map((line) => String(line.text).trim().split(/\s+/).filter(Boolean));
+  // When each word is sung is worked out on the Rust side.
+  const times = await invoke('word_times', { lines: lines.map((line, i) => {
+    const next = lines.slice(i + 1).find((l) => l.time !== null)?.time;
+    const start = line.time ?? 0;
+    return { words: words[i].join(' '), start, length: Math.max(0.5, next !== undefined ? next - start : 3.2) };
+  }) }).catch(() => []);
+  if (lyricsFor !== t.id) return;
   $('lyrics').replaceChildren(...lines.map((line, lineIdx) => {
     const p = el('p', line.time === null ? '' : 'timed');
-    const nextTimed = lines.slice(lineIdx + 1).find((l) => l.time !== null)?.time;
-    const lineStart = line.time ?? 0;
-    const lineDur = Math.max(0.5, nextTimed !== undefined ? nextTimed - lineStart : 3.2);
-    const rawWords = String(line.text).trim().split(/\s+/).filter(Boolean);
-    // Only lines are timed, so words are estimated: longer by syllables, and a pause after
-    // the line is not counted as singing.
-    const weights = rawWords.map((w) => (w.match(/[аеёиоуыэюяaeiouy]/gi)?.length ?? 0) + 0.35);
-    const total = weights.reduce((sum, w) => sum + w, 0) || 1;
-    const singing = Math.min(lineDur * 0.95, Math.max(1, total * 0.36));
-    let cursor = lineStart;
-
-    p.replaceChildren(...rawWords.flatMap((word, wordIndex) => {
-      const wDur = singing * (weights[wordIndex] / total);
+    p.replaceChildren(...words[lineIdx].flatMap((word, wordIndex) => {
       const span = document.createElement('span');
       span.className = 'lyric-word';
       span.textContent = word;
-      span.dataset.start = cursor.toFixed(3);
-      span.dataset.end = (cursor + wDur).toFixed(3);
-      cursor += wDur;
-      return wordIndex < rawWords.length - 1 ? [span, document.createTextNode(' ')] : [span];
+      const [start, end] = times[lineIdx]?.[wordIndex] ?? [line.time ?? 0, line.time ?? 0];
+      span.dataset.start = start;
+      span.dataset.end = end;
+      return wordIndex < words[lineIdx].length - 1 ? [span, document.createTextNode(' ')] : [span];
     }));
     if (line.time !== null) p.onclick = () => run('seek', { seconds: line.time });
     return p;

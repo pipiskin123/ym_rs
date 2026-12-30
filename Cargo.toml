@@ -21,6 +21,7 @@ dirs = "5"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+cc = "1"
 
 # Unoptimised audio decoding stutters, so debug builds are optimised too.
 [profile.dev]
