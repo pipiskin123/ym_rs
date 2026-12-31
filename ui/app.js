@@ -167,24 +167,30 @@ async function play(i, remember = true) {
     if (t.batch !== undefined) {
       $('waveTrack').replaceChildren(...trackInfo(t));
       feedback('trackStarted', t);
-      if (i >= queue.length - 2) extendWave().catch(() => {});
+      if (i >= queue.length - 3) extendWave().then(fetchAhead).catch(() => {});
     }
   } catch {}
   if (queue[index] === t) loading = false;
 }
 
-let aheadTimer = 0;
+// Two tracks ahead and two behind are downloaded in advance, so switching does not wait.
+let aheadTimer = 0, aheadRun = 0;
 function fetchAhead() {
   clearTimeout(aheadTimer);
-  aheadTimer = setTimeout(() => {
-    const t = queue[index + 1];
-    if (!t || repeat === 'one' || $('shuffle').classList.contains('on')) return;
+  const run = ++aheadRun;
+  aheadTimer = setTimeout(async () => {
     let quality = 192;
     try { quality = Number(localStorage.getItem('audioQuality')) || 192; } catch {}
-    const d = t.ext;
-    if (!d) invoke('prefetch', { id: String(t.id), quality }).catch(() => {});
-    else if (d.service !== 'audius') invoke('prefetch_external', { key: String(t.id), service: d.service, id: String(d.link || d.id || ''), query: `${d.artist} ${d.title}`.trim() }).catch(() => {});
-  }, 5000);
+    // With shuffle the next track is not known yet.
+    const ahead = repeat !== 'one' && (queue === waveQueue || !$('shuffle').classList.contains('on')) ? [index + 1, index + 2] : [];
+    const behind = [history.at(-1) ?? index - 1, history.at(-2) ?? index - 2];
+    const list = queue;
+    for (const i of [ahead[0], behind[0], ahead[1], behind[1]]) {
+      if (run !== aheadRun) return;
+      const t = list[i];
+      if (t && i !== index) await invoke('prefetch', { track: stored(t), quality }).catch(() => {});
+    }
+  }, 1500);
 }
 
 function showTracks(list) {

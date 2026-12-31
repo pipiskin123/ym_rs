@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="mochy.css">
 <link rel="stylesheet" href="stage.css">
 <link rel="stylesheet" href="phone.css">
+  <link rel="stylesheet" href="pet.css">
 <style id="custom"></style>
 </head>
 <body class="on-wave">
@@ -55,6 +56,9 @@
   <div class="settings-content">
     <section id="appearance"><h3>Внешний вид</h3>
       <p class="hint">Дизайн. Все темы работают в обоих.</p>
+      <label><input type="checkbox" id="petOn"> Фигурка на обложке</label>
+      <label>Своя картинка для фигурки <input type="file" id="petFile" accept="image/*"></label>
+      <button type="button" id="petReset">Вернуть стандартную фигурку</button>
       <label>Кэш музыки <select id="cacheLimit"><option value="500">500 МБ</option><option value="1024">1 ГБ</option><option value="2048">2 ГБ</option><option value="5120">5 ГБ</option><option value="10240">10 ГБ</option></select></label>
       <p id="cacheUsage"></p>
       <button type="button" id="cacheClear">Очистить кэш</button>
@@ -128,5 +132,6 @@
 <script src="stage.js"></script>
 <script src="media.js"></script>
 <script src="phone.js"></script>
+  <script src="pet.js"></script>
 </body>
 </html>

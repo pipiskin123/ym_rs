@@ -15,7 +15,7 @@ use player::Player;
 use offline::Store;
 use base64::Engine;
 use serde_json::Value;
-use std::{fs, io::Write, path::PathBuf, sync::{atomic::{AtomicU64, Ordering}, Mutex, OnceLock}};
+use std::{collections::HashMap, sync::Arc, fs, io::Write, path::PathBuf, sync::{atomic::{AtomicU64, Ordering}, Mutex, OnceLock}};
 use tauri::{Manager, State};
 #[cfg(desktop)]
 use tauri::{WebviewUrl, WebviewWindowBuilder, WindowEvent};
@@ -25,16 +25,11 @@ struct App {
     api: Mutex<Option<Api>>,
     /// Number of the latest play request, so a slow download cannot replace a newer one.
     request: AtomicU64,
-    /// The next track, downloaded before it is asked for.
-    ahead: Mutex<Option<(String, Vec<u8>)>>,
+    /// One download per track: whoever asks second waits for the first.
+    busy: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl App {
-    fn take(&self, key: &str) -> Option<Vec<u8>> {
-        let mut ahead = self.ahead.lock().unwrap();
-        ahead.take_if(|(k, _)| k == key).map(|(_, data)| data)
-    }
-
     fn api(&self) -> Result<Api, String> {
         self.api.lock().unwrap().clone().ok_or_else(|| "Сначала войдите по токену".into())
     }
@@ -351,10 +346,7 @@ mod tests {
 async fn fetch(app: &App, key: &str, ext: Option<&Value>, quality: Option<u64>) -> Result<Vec<u8>, String> {
     let Some(ext) = ext.filter(|e| e.is_object()) else {
         let bitrate = bitrate(quality);
-        return match app.take(&format!("{key}:{bitrate}")) {
-            Some(data) => Ok(data),
-            None => app.api()?.audio(key, bitrate).await,
-        };
+        return app.api()?.audio(key, bitrate).await;
     };
     let text = |name: &str| match &ext[name] {
         Value::String(s) => s.clone(),
@@ -367,10 +359,27 @@ async fn fetch(app: &App, key: &str, ext: Option<&Value>, quality: Option<u64>) 
     let link = text("link");
     let id = if link.is_empty() { text("id") } else { link };
     let target = ytdlp::target(&text("service"), &id, format!("{} {}", text("artist"), text("title")).trim())?;
-    match app.take(&target) {
-        Some(data) => Ok(data),
-        None => tauri::async_runtime::spawn_blocking(move || ytdlp::audio(&target)).await.map_err(|e| e.to_string())?,
+    tauri::async_runtime::spawn_blocking(move || ytdlp::audio(&target)).await.map_err(|e| e.to_string())?
+}
+
+/// The track's sound, from the device or downloaded and kept there. The flag says whether it
+/// could be saved: a full disk must not stop the music.
+async fn keep(handle: &tauri::AppHandle, app: &App, store: &Store, track: &Value, quality: Option<u64>, pinned: bool) -> Result<(Vec<u8>, bool), String> {
+    let key = track["id"].as_str().map(str::to_string).unwrap_or_else(|| track["id"].to_string());
+    let turn = app.busy.lock().unwrap().entry(key.clone()).or_default().clone();
+    let _turn = turn.lock().await;
+    let (data, saved) = match store.get(&key) {
+        Some(data) => (data, !pinned || store.pin(&key, track).is_ok()),
+        None => {
+            let data = fetch(app, &key, track.get("ext"), quality).await?;
+            let saved = store.put(&key, &data, track, pinned).is_ok();
+            (data, saved)
+        }
+    };
+    if saved {
+        keep_cover(handle.clone(), key, track);
     }
+    Ok((data, saved))
 }
 
 /// A full track from Audius, through its public API.
@@ -410,17 +419,10 @@ fn keep_cover(handle: tauri::AppHandle, key: String, track: &Value) {
 #[tauri::command]
 async fn play(handle: tauri::AppHandle, app: State<'_, App>, player: State<'_, Player>, store: State<'_, Store>, track: Value, quality: Option<u64>) -> Result<bool, String> {
     let number = app.request.fetch_add(1, Ordering::SeqCst) + 1;
-    let key = track["id"].as_str().map(str::to_string).unwrap_or_else(|| track["id"].to_string());
-    let (data, fresh) = match store.get(&key) {
-        Some(data) => (data, false),
-        None => (fetch(&app, &key, track.get("ext"), quality).await?, true),
-    };
+    // Saved even if another track was chosen meanwhile, so the download is not wasted.
+    let (data, _) = keep(&handle, &app, &store, &track, quality, false).await?;
     if app.request.load(Ordering::SeqCst) != number {
         return Ok(false);
-    }
-    // A full disk must not stop the music.
-    if fresh && store.put(&key, &data, &track, false).is_ok() {
-        keep_cover(handle, key, &track);
     }
     player.play(data)?;
     Ok(true)
@@ -429,15 +431,8 @@ async fn play(handle: tauri::AppHandle, app: State<'_, App>, player: State<'_, P
 /// Downloads a track to keep it, without playing it.
 #[tauri::command]
 async fn offline_download(handle: tauri::AppHandle, app: State<'_, App>, store: State<'_, Store>, track: Value, quality: Option<u64>) -> Result<(), String> {
-    let key = track["id"].as_str().map(str::to_string).unwrap_or_else(|| track["id"].to_string());
-    if store.has(&key) {
-        store.pin(&key, &track).map_err(|e| e.to_string())?;
-    } else {
-        let data = fetch(&app, &key, track.get("ext"), quality).await?;
-        store.put(&key, &data, &track, true).map_err(|_| "Не удалось сохранить: проверьте свободное место".to_string())?;
-    }
-    keep_cover(handle, key, &track);
-    Ok(())
+    let (_, saved) = keep(&handle, &app, &store, &track, quality, true).await?;
+    if saved { Ok(()) } else { Err("Не удалось сохранить: проверьте свободное место".into()) }
 }
 
 /// What is on the device, with the covers inside so they show without a connection.
@@ -520,26 +515,13 @@ fn bitrate(quality: Option<u64>) -> u64 {
     }
 }
 
+/// Gets a neighbouring track ready before it is asked for.
 #[tauri::command]
-async fn prefetch(app: State<'_, App>, store: State<'_, Store>, id: String, quality: Option<u64>) -> Result<(), String> {
-    if store.has(&id) {
-        return Ok(());
+async fn prefetch(handle: tauri::AppHandle, app: State<'_, App>, store: State<'_, Store>, track: Value, quality: Option<u64>) -> Result<(), String> {
+    let key = track["id"].as_str().map(str::to_string).unwrap_or_else(|| track["id"].to_string());
+    if !store.has(&key) {
+        keep(&handle, &app, &store, &track, quality, false).await?;
     }
-    let bitrate = bitrate(quality);
-    let data = app.api()?.audio(&id, bitrate).await?;
-    *app.ahead.lock().unwrap() = Some((format!("{id}:{bitrate}"), data));
-    Ok(())
-}
-
-#[tauri::command]
-async fn prefetch_external(app: State<'_, App>, store: State<'_, Store>, key: String, service: String, id: String, query: String) -> Result<(), String> {
-    if store.has(&key) {
-        return Ok(());
-    }
-    let target = ytdlp::target(&service, &id, &query)?;
-    let name = target.clone();
-    let data = tauri::async_runtime::spawn_blocking(move || ytdlp::audio(&target)).await.map_err(|e| e.to_string())??;
-    *app.ahead.lock().unwrap() = Some((name, data));
     Ok(())
 }
 
@@ -661,7 +643,7 @@ pub fn run() {
             app.manage(Store::new(app.path().app_data_dir()?.join("offline")));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![login, restore, search, likes, play, toggle, seek, volume, status, set_eq, media_state, custom_css, save_css, wave, wave_feedback, wave_settings, liked_ids, mark, playlists, playlist, album, artist, chart, lyrics, open_service, login_yandex, external_search, save_key, open_key_page, play_preview, offline_download, offline_list, offline_remove, offline_clear, offline_usage, offline_limit, youtube_search, import_playlist, prefetch, prefetch_external, soundcloud_search, bar_color, beat, beat_reset, word_times])
+        .invoke_handler(tauri::generate_handler![login, restore, search, likes, play, toggle, seek, volume, status, set_eq, media_state, custom_css, save_css, wave, wave_feedback, wave_settings, liked_ids, mark, playlists, playlist, album, artist, chart, lyrics, open_service, login_yandex, external_search, save_key, open_key_page, play_preview, offline_download, offline_list, offline_remove, offline_clear, offline_usage, offline_limit, youtube_search, import_playlist, prefetch, soundcloud_search, bar_color, beat, beat_reset, word_times])
         .run(tauri::generate_context!())
         .expect("cannot start the application");
 }
