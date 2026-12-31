@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.Base64
 import android.graphics.drawable.Icon
 import android.media.MediaMetadata
 import android.media.session.MediaSession
@@ -39,10 +40,13 @@ class PlaybackService : Service() {
       if (next.cover != artFrom) {
         artFrom = next.cover
         art = null
-        if (next.cover.startsWith("https://")) {
+        if (next.cover.startsWith("https://") || next.cover.startsWith("data:image/")) {
           thread {
             val picture = runCatching {
-              URL(next.cover).openStream().use { BitmapFactory.decodeStream(it) }
+              if (next.cover.startsWith("data:")) {
+                val bytes = Base64.decode(next.cover.substringAfter(','), Base64.DEFAULT)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+              } else URL(next.cover).openStream().use { BitmapFactory.decodeStream(it) }
             }.getOrNull()
             Handler(Looper.getMainLooper()).post {
               if (artFrom == next.cover) {

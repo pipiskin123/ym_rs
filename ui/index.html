@@ -55,6 +55,9 @@
   <div class="settings-content">
     <section id="appearance"><h3>Внешний вид</h3>
       <p class="hint">Дизайн. Все темы работают в обоих.</p>
+      <label>Кэш музыки <select id="cacheLimit"><option value="500">500 МБ</option><option value="1024">1 ГБ</option><option value="2048">2 ГБ</option><option value="5120">5 ГБ</option><option value="10240">10 ГБ</option></select></label>
+      <p id="cacheUsage"></p>
+      <button type="button" id="cacheClear">Очистить кэш</button>
       <label id="fullEffectsRow" hidden><input type="checkbox" id="fullEffects"> Полные эффекты (на Linux могут тормозить)</label>
       <div class="design-pick"><button type="button" data-design-pick="classic">Классика</button><button type="button" data-design-pick="mochy">Mochy</button></div>
       <div id="mochyOptions" hidden>

@@ -61,3 +61,15 @@ if (linux) {
     location.reload();
   };
 }
+
+// How much room the saved music takes.
+(() => {
+  const size = (bytes) => (bytes >= 1073741824 ? `${(bytes / 1073741824).toFixed(1)} ГБ` : `${Math.round(bytes / 1048576)} МБ`);
+  const paint = () => invoke('offline_usage').then(([cached, saved, limit]) => {
+    $('cacheUsage').textContent = `Кэш: ${size(cached)} · скачано: ${size(saved)}`;
+    $('cacheLimit').value = String(limit);
+  }).catch(() => {});
+  $('settingsButton').addEventListener('click', paint);
+  $('cacheLimit').onchange = () => invoke('offline_limit', { megabytes: Number($('cacheLimit').value) }).then(paint);
+  $('cacheClear').onclick = () => invoke('offline_clear', { all: false }).then(paint);
+})();

@@ -82,32 +82,7 @@ pub fn audio(target: &str) -> Result<Vec<u8>, String> {
     static BUSY: Mutex<BTreeMap<String, Arc<Mutex<()>>>> = Mutex::new(BTreeMap::new());
     let turn = BUSY.lock().unwrap().entry(target.to_string()).or_default().clone();
     let _turn = turn.lock().unwrap_or_else(|e| e.into_inner());
-    let kept = TEMP.get().cloned().or_else(dirs::cache_dir).map(|d| d.join("ym-rs-audio"));
-    let file = kept.as_ref().map(|d| d.join(format!("{:x}", md5::compute(target))));
-    if let Some(data) = file.as_ref().and_then(|f| std::fs::read(f).ok()) {
-        return Ok(data);
-    }
-    let data = download(target)?;
-    if let (Some(dir), Some(file)) = (&kept, &file) {
-        // A failure to keep the track only means it is downloaded again next time.
-        let part = file.with_extension("part");
-        if std::fs::create_dir_all(dir).and_then(|_| std::fs::write(&part, &data)).and_then(|_| std::fs::rename(&part, file)).is_ok() {
-            trim(dir, KEPT);
-        }
-    }
-    Ok(data)
-}
-
-/// How many tracks from other services stay on the disk.
-const KEPT: usize = 40;
-
-fn trim(dir: &std::path::Path, keep: usize) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    let mut files: Vec<_> = entries.flatten().filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect();
-    files.sort_by(|a, b| b.0.cmp(&a.0));
-    for (_, path) in files.into_iter().skip(keep) {
-        let _ = std::fs::remove_file(path);
-    }
+    download(target)
 }
 
 fn download(target: &str) -> Result<Vec<u8>, String> {

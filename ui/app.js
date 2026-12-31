@@ -147,9 +147,8 @@ async function play(i, remember = true) {
     } catch {}
     const d = t.ext;
     if (d) say('Загружаю звук…');
-    const ok = !d ? await run('play', { id: t.id, quality: Number(audioQuality) })
-      : d.service === 'audius' ? await run('play_audius', { id: d.id })
-      : await run('play_external', { service: d.service, id: String(d.link || d.id || ''), query: `${d.artist} ${d.title}`.trim() });
+    // What is already on the device plays without a connection.
+    const ok = await run('play', { track: stored(t), quality: Number(audioQuality) });
     if (!ok) return;
     $('now').replaceChildren(el('div', 'line', t.title),
       el('div', 'line', ...(d ? [d.artist] : artistLinks(t.artists))),
@@ -184,7 +183,7 @@ function fetchAhead() {
     try { quality = Number(localStorage.getItem('audioQuality')) || 192; } catch {}
     const d = t.ext;
     if (!d) invoke('prefetch', { id: String(t.id), quality }).catch(() => {});
-    else if (d.service !== 'audius') invoke('prefetch_external', { service: d.service, id: String(d.link || d.id || ''), query: `${d.artist} ${d.title}`.trim() }).catch(() => {});
+    else if (d.service !== 'audius') invoke('prefetch_external', { key: String(t.id), service: d.service, id: String(d.link || d.id || ''), query: `${d.artist} ${d.title}`.trim() }).catch(() => {});
   }, 5000);
 }
 
@@ -410,6 +409,75 @@ async function importLink(link) {
   if (saved && mine === generation) showImport(imports.length - 1);
 }
 
+// What is remembered about a track kept on the device.
+const stored = (t) => ({
+  id: String(t.id), title: t.title, duration_ms: t.duration_ms, cover: t.cover ?? '',
+  artists: (t.artists ?? []).map((a) => ({ id: a.id, name: a.name })),
+  album: t.album ? { id: t.album.id, name: t.album.name } : null,
+  ...(t.ext ? { ext: { service: t.ext.service, id: t.ext.id, link: t.ext.link, artist: t.ext.artist, title: t.ext.title } } : {}),
+});
+
+// Downloads a whole list, one track after another.
+let downloading = false;
+async function downloadAll(list, button) {
+  if (downloading) { downloading = false; return; }
+  if (!list.length) return say('Список пуст');
+  downloading = true;
+  let quality = 192;
+  try { quality = Number(localStorage.getItem('audioQuality')) || 192; } catch {}
+  let done = 0, failed = 0, last = '';
+  for (const t of list) {
+    if (!downloading) break;
+    button.textContent = `Остановить (${done + failed + 1} из ${list.length})`;
+    try { await invoke('offline_download', { track: stored(t), quality }); done++; }
+    catch (e) { failed++; last = String(e); }
+  }
+  downloading = false;
+  button.textContent = 'Скачать всё';
+  say(`Скачано: ${done}${failed ? `, не получилось: ${failed} (${last})` : ''}`);
+}
+
+function downloadButton(list) {
+  const button = el('button', 'download', 'Скачать всё');
+  button.onclick = () => downloadAll(list(), button);
+  return button;
+}
+
+async function showOffline() {
+  view('list');
+  likeTabs('offline');
+  const mine = generation;
+  const items = await run('offline_list');
+  if (mine !== generation) return;
+  const list = items.map((i) => i.track);
+  const all = el('button', '', 'Удалить всё');
+  all.onclick = async () => {
+    if (all.dataset.sure !== 'yes') { all.dataset.sure = 'yes'; all.textContent = 'Точно удалить всё?'; return; }
+    await run('offline_clear', { all: true });
+    showOffline();
+  };
+  if (list.length) $('head').append(el('div', 'tabs', all));
+  $('tracks').replaceChildren(...items.map((item) => {
+    const t = item.track;
+    const remove = el('button', 'fav', '✕');
+    remove.title = 'Удалить с устройства';
+    const li = el('li', queue[index]?.id === t.id ? 'current' : '', el('div', 'row', picture(t.cover),
+      el('div', 'names', el('span', 'title', t.title), el('div', 'by', t.ext ? t.ext.artist : t.artists.map((a) => a.name).join(', '))),
+      el('div', 'from', item.pinned ? 'Скачан' : 'Из кэша'),
+      clock((t.duration_ms || 0) / 1000), remove));
+    li.dataset.id = t.id;
+    li.onclick = () => { queue = list; history = []; play(list.indexOf(t)); };
+    remove.onclick = async (e) => {
+      e.stopPropagation();
+      await run('offline_remove', { key: item.key });
+      li.remove();
+    };
+    return li;
+  }));
+  say(list.length ? '' : 'Пока пусто: включённые треки сохраняются здесь сами');
+  $('list').scrollTop = 0;
+}
+
 function likeTabs(active) {
   const tab = (text, key, action) => {
     const button = el('button', active === key ? 'on' : '', text);
@@ -426,7 +494,7 @@ function likeTabs(active) {
   };
   input.onkeydown = (e) => { if (e.key === 'Enter') add.click(); };
   $('head').replaceChildren(
-    el('div', 'tabs', tab('Яндекс', 'yandex', showLikes), tab('С других площадок', 'local', showLocalLikes),
+    el('div', 'tabs', tab('Яндекс', 'yandex', showLikes), tab('Скачанное', 'offline', showOffline), tab('С других площадок', 'local', showLocalLikes),
       ...imports.map((p, i) => tab(p.title, i, () => showImport(i)))),
     el('div', 'tabs', input, add));
   $('head').hidden = false;
@@ -438,7 +506,7 @@ function showImport(i) {
   likeTabs(i);
   const remove = el('button', '', 'Удалить плейлист');
   remove.onclick = () => { if (saveImports(imports.filter((p) => p !== list))) showLocalLikes(); };
-  $('head').append(el('div', 'tabs', remove));
+  $('head').append(el('div', 'tabs', downloadButton(() => list.tracks.map((d) => d.track ?? extTrack(d))), remove));
   const own = list.tracks.filter((d) => d.track).map((d) => d.track);
   $('tracks').replaceChildren(...list.tracks.map((d) => {
     const li = externalRow(d, undefined, list.tracks);
@@ -451,13 +519,16 @@ function showImport(i) {
 }
 
 function showLikes() {
+  tracks = [];
   show('likes').catch(() => {});
   likeTabs('yandex');
+  $('head').append(el('div', 'tabs', downloadButton(() => tracks)));
 }
 
 function showLocalLikes() {
   view('list');
   likeTabs('local');
+  $('head').append(el('div', 'tabs', downloadButton(() => localLikes.map((d) => d.track ?? extTrack(d)))));
   const note = () => say(localLikes.length ? '' : 'Пока пусто: вставьте выше ссылку на трек или плейлист');
   $('tracks').replaceChildren(...localLikes.map((d) => externalRow(d, note, localLikes)));
   note();
@@ -956,12 +1027,17 @@ const loadCss = async () => {
 loadCss();
 
 // The saved sign-in stays on disk: without a connection it is tried again, not asked for anew.
+let offlineShown = false;
 const restore = () => invoke('restore').then((name) => {
   if (name === null) $('loginForm').hidden = false;
   else signedIn(name);
 }).catch((e) => {
   say(String(e));
   if (/40[13]|Токен/.test(String(e))) $('loginForm').hidden = false;
-  else setTimeout(restore, 5000);
+  else {
+    // No connection: what is on the device still plays.
+    if (!offlineShown && index < 0) { offlineShown = true; showOffline().catch(() => {}); }
+    setTimeout(restore, 5000);
+  }
 });
 restore();

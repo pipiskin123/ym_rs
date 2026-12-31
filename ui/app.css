@@ -267,3 +267,7 @@ html.android body:not(.effects-off):not(.low-power) #lyrics p.timed.active .word
 #head .tabs.chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 6px; }
 #head .tabs.chips button { flex-shrink: 0; white-space: nowrap; }
 #tracks li.more { list-style: none; text-align: center; font-size: 13px; color: var(--accent); }
+
+#head .tabs button.download { flex-shrink: 0; }
+#head .tabs:first-child { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+#head .tabs:first-child button { flex-shrink: 0; white-space: nowrap; }
