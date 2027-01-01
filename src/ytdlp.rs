@@ -1,6 +1,5 @@
 //! Audio only, through yt-dlp: the installed program on a computer, the bundled one on Android.
 //! No shell is involved.
-use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::{atomic::{AtomicU64, Ordering}, OnceLock};
@@ -51,17 +50,50 @@ fn program() -> std::process::Command {
 
 #[cfg(not(target_os = "android"))]
 fn run(args: &[&str]) -> Result<Vec<u8>, String> {
-    let out = program()
-        .args(COMMON)
-        .args(args)
-        .output()
-        .map_err(|_| "Не найдена программа yt-dlp: установите её и перезапустите плеер".to_string())?;
+    let mut command = program();
+    command.args(COMMON).args(args);
+    let out = finish(command, LIMIT)?;
     if !out.status.success() || out.stdout.is_empty() {
         let text = String::from_utf8_lossy(&out.stderr);
         let last = text.lines().rev().find(|l| l.starts_with("ERROR")).unwrap_or("трек не найден");
         return Err(format!("yt-dlp: {}", last.chars().take(160).collect::<String>()));
     }
     Ok(out.stdout)
+}
+
+/// A download that takes longer than this is stuck.
+#[cfg(not(target_os = "android"))]
+const LIMIT: std::time::Duration = std::time::Duration::from_secs(240);
+
+/// Like `Command::output`, but the program is stopped when it runs too long.
+#[cfg(not(target_os = "android"))]
+fn finish(mut command: std::process::Command, limit: std::time::Duration) -> Result<std::process::Output, String> {
+    use std::{io::Read, process::Stdio, time::Instant};
+    let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
+        .map_err(|_| "Не найдена программа yt-dlp: установите её и перезапустите плеер".to_string())?;
+    // The pipes are emptied aside, or a talkative program would stop on a full one.
+    fn drain(mut pipe: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
+        std::thread::spawn(move || {
+            let mut data = Vec::new();
+            let _ = pipe.read_to_end(&mut data);
+            data
+        })
+    }
+    let (out, err) = (child.stdout.take().map(drain), child.stderr.take().map(drain));
+    let deadline = Instant::now() + limit;
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            break status;
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("yt-dlp: сервис не отвечает".into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    let read = |pipe: Option<std::thread::JoinHandle<Vec<u8>>>| pipe.and_then(|t| t.join().ok()).unwrap_or_default();
+    Ok(std::process::Output { status, stdout: read(out), stderr: read(err) })
 }
 
 /// A YouTube id or SoundCloud link is played as is; anything else is looked up on YouTube by name.
@@ -77,11 +109,8 @@ pub fn target(service: &str, id: &str, query: &str) -> Result<String, String> {
 
 /// Takes MP3 or AAC, which the player decodes itself. ffmpeg only copies the sound into a
 /// clean file, so it does not need any encoder (many builds come without the MP3 one).
+/// Duplicates and the number of downloads at once are looked after by the caller.
 pub fn audio(target: &str) -> Result<Vec<u8>, String> {
-    // One download per track: a second request waits for the first and takes it from the disk.
-    static BUSY: Mutex<BTreeMap<String, Arc<Mutex<()>>>> = Mutex::new(BTreeMap::new());
-    let turn = BUSY.lock().unwrap().entry(target.to_string()).or_default().clone();
-    let _turn = turn.lock().unwrap_or_else(|e| e.into_inner());
     download(target)
 }
 
@@ -126,6 +155,14 @@ pub fn search(query: &str) -> Result<Vec<Value>, String> {
 #[cfg(test)]
 mod tests {
     use super::target;
+
+    #[cfg(unix)]
+    #[test]
+    fn stops_a_stuck_program() {
+        let mut command = std::process::Command::new("sleep");
+        command.arg("5");
+        assert!(super::finish(command, std::time::Duration::from_millis(200)).is_err());
+    }
     #[test]
     fn reads_soundcloud_results() {
         let body = serde_json::json!({ "entries": [null, { "webpage_url": "https://soundcloud.com/a/b", "title": "T", "uploader": "U", "duration": 61.7 }] });

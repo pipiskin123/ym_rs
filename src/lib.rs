@@ -1,3 +1,4 @@
+mod download;
 mod native;
 mod offline;
 mod api;
@@ -12,10 +13,11 @@ mod ytdlp;
 
 use api::{Api, Batch, Page, Playlist, Track};
 use player::Player;
-use offline::Store;
+use offline::{Lookup, Store};
+use download::{Gate, Source};
 use base64::Engine;
 use serde_json::Value;
-use std::{collections::HashMap, sync::Arc, fs, io::Write, path::PathBuf, sync::{atomic::{AtomicU64, Ordering}, Mutex, OnceLock}};
+use std::{fs, io::Write, path::PathBuf, sync::{atomic::{AtomicU64, Ordering}, Mutex, OnceLock}};
 use tauri::{Manager, State};
 #[cfg(desktop)]
 use tauri::{WebviewUrl, WebviewWindowBuilder, WindowEvent};
@@ -25,8 +27,7 @@ struct App {
     api: Mutex<Option<Api>>,
     /// Number of the latest play request, so a slow download cannot replace a newer one.
     request: AtomicU64,
-    /// One download per track: whoever asks second waits for the first.
-    busy: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    gate: Gate,
 }
 
 impl App {
@@ -343,37 +344,91 @@ mod tests {
 }
 
 /// Downloads the sound of a track: from Yandex by id, or from the service named in `ext`.
-async fn fetch(app: &App, key: &str, ext: Option<&Value>, quality: Option<u64>) -> Result<Vec<u8>, String> {
-    let Some(ext) = ext.filter(|e| e.is_object()) else {
-        let bitrate = bitrate(quality);
-        return app.api()?.audio(key, bitrate).await;
-    };
+/// One client for plain downloads: connections are reused and nothing waits for ever.
+fn http() -> &'static reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .timeout(std::time::Duration::from_secs(120))
+            .build()
+            .unwrap_or_default()
+    })
+}
+
+/// Disk work is kept off the threads that drive the network.
+async fn blocking<T: Send + 'static>(handle: &tauri::AppHandle, work: impl FnOnce(&Store) -> T + Send + 'static) -> Result<T, String> {
+    let handle = handle.clone();
+    tauri::async_runtime::spawn_blocking(move || work(&handle.state::<Store>())).await.map_err(|e| e.to_string())
+}
+
+fn track_key(track: &Value) -> String {
+    track["id"].as_str().map(str::to_string).unwrap_or_else(|| track["id"].to_string())
+}
+
+/// Downloads the sound of a track from an allowed source.
+async fn fetch(handle: &tauri::AppHandle, app: &App, key: &str, ext: Option<&Value>, quality: Option<u64>) -> Result<Vec<u8>, String> {
+    let source = Source::of(ext)?;
+    if source == Source::Yandex {
+        // Refused before any network use when nobody is signed in.
+        let api = app.api()?;
+        let _slot = app.gate.network().await;
+        return api.audio(key, bitrate(quality)).await;
+    }
+    let ext = ext.ok_or("Неизвестный трек")?;
     let text = |name: &str| match &ext[name] {
         Value::String(s) => s.clone(),
         Value::Number(n) => n.to_string(),
         _ => String::new(),
     };
-    if text("service") == "audius" {
-        return audius(&text("id")).await;
+    let target = if source == Source::Audius {
+        format!("audius:{}", text("id"))
+    } else {
+        let link = text("link");
+        let id = if link.is_empty() { text("id") } else { link };
+        ytdlp::target(&text("service"), &id, format!("{} {}", text("artist"), text("title")).trim())?
+    };
+    // The same sound may be here already under another track.
+    let wanted = target.clone();
+    if let Some(data) = blocking(handle, move |store| store.twin(&wanted)).await? {
+        return Ok(data);
     }
-    let link = text("link");
-    let id = if link.is_empty() { text("id") } else { link };
-    let target = ytdlp::target(&text("service"), &id, format!("{} {}", text("artist"), text("title")).trim())?;
-    tauri::async_runtime::spawn_blocking(move || ytdlp::audio(&target)).await.map_err(|e| e.to_string())?
+    let _slot = app.gate.network().await;
+    let data = if source == Source::Audius {
+        audius(&text("id")).await?
+    } else {
+        let wanted = target.clone();
+        tauri::async_runtime::spawn_blocking(move || ytdlp::audio(&wanted)).await.map_err(|e| e.to_string())??
+    };
+    handle.state::<Store>().link(&target, key);
+    Ok(data)
 }
 
 /// The track's sound, from the device or downloaded and kept there. The flag says whether it
 /// could be saved: a full disk must not stop the music.
-async fn keep(handle: &tauri::AppHandle, app: &App, store: &Store, track: &Value, quality: Option<u64>, pinned: bool) -> Result<(Vec<u8>, bool), String> {
-    let key = track["id"].as_str().map(str::to_string).unwrap_or_else(|| track["id"].to_string());
-    let turn = app.busy.lock().unwrap().entry(key.clone()).or_default().clone();
-    let _turn = turn.lock().await;
-    let (data, saved) = match store.get(&key) {
-        Some(data) => (data, !pinned || store.pin(&key, track).is_ok()),
-        None => {
-            let data = fetch(app, &key, track.get("ext"), quality).await?;
-            let saved = store.put(&key, &data, track, pinned).is_ok();
-            (data, saved)
+async fn keep(handle: &tauri::AppHandle, app: &App, track: &Value, quality: Option<u64>, pinned: bool, background: bool) -> Result<(Vec<u8>, bool), String> {
+    let key = track_key(track);
+    let _slot = if background { Some(app.gate.background().await) } else { None };
+    let _turn = app.gate.track(&key).await;
+    let signed_in = app.api().is_ok();
+    let (wanted, entry) = (key.clone(), track.clone());
+    let found = blocking(handle, move |store| {
+        let found = store.open(&wanted, signed_in);
+        let saved = !pinned || !matches!(found, Lookup::Ready(_)) || store.pin(&wanted, &entry).is_ok();
+        (found, saved)
+    })
+    .await?;
+    let (data, saved) = match found {
+        (Lookup::Ready(data), saved) => (data, saved),
+        (Lookup::Expired, _) => return Err("Срок офлайн-доступа истёк: подключитесь к сети и войдите в аккаунт".into()),
+        (Lookup::Missing, _) => {
+            let data = fetch(handle, app, &key, track.get("ext"), quality).await?;
+            let (wanted, entry) = (key.clone(), track.clone());
+            blocking(handle, move |store| {
+                let saved = store.put(&wanted, &data, &entry, pinned).is_ok();
+                (data, saved)
+            })
+            .await?
         }
     };
     if saved {
@@ -387,7 +442,8 @@ async fn audius(id: &str) -> Result<Vec<u8>, String> {
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
         return Err("Неверный номер трека".into());
     }
-    Ok(reqwest::get(format!("https://api.audius.co/v1/tracks/{id}/stream?app_name=ym-rs"))
+    Ok(http().get(format!("https://api.audius.co/v1/tracks/{id}/stream?app_name=ym-rs"))
+        .send()
         .await
         .and_then(|r| r.error_for_status())
         .map_err(|_| "Трек Audius недоступен".to_string())?
@@ -405,7 +461,7 @@ fn keep_cover(handle: tauri::AppHandle, key: String, track: &Value) {
         return;
     }
     tauri::async_runtime::spawn(async move {
-        let Ok(answer) = reqwest::get(url).await.and_then(|r| r.error_for_status()) else { return };
+        let Ok(answer) = http().get(url).send().await.and_then(|r| r.error_for_status()) else { return };
         if let Ok(data) = answer.bytes().await {
             if data.len() < 1_000_000 {
                 handle.state::<Store>().put_cover(&key, &data);
@@ -417,10 +473,10 @@ fn keep_cover(handle: tauri::AppHandle, key: String, track: &Value) {
 /// Plays a track, from the device if it is there; otherwise downloads it and keeps it.
 /// Returns false when a newer request has replaced this one.
 #[tauri::command]
-async fn play(handle: tauri::AppHandle, app: State<'_, App>, player: State<'_, Player>, store: State<'_, Store>, track: Value, quality: Option<u64>) -> Result<bool, String> {
+async fn play(handle: tauri::AppHandle, app: State<'_, App>, player: State<'_, Player>, track: Value, quality: Option<u64>) -> Result<bool, String> {
     let number = app.request.fetch_add(1, Ordering::SeqCst) + 1;
     // Saved even if another track was chosen meanwhile, so the download is not wasted.
-    let (data, _) = keep(&handle, &app, &store, &track, quality, false).await?;
+    let (data, _) = keep(&handle, &app, &track, quality, false, false).await?;
     if app.request.load(Ordering::SeqCst) != number {
         return Ok(false);
     }
@@ -430,8 +486,8 @@ async fn play(handle: tauri::AppHandle, app: State<'_, App>, player: State<'_, P
 
 /// Downloads a track to keep it, without playing it.
 #[tauri::command]
-async fn offline_download(handle: tauri::AppHandle, app: State<'_, App>, store: State<'_, Store>, track: Value, quality: Option<u64>) -> Result<(), String> {
-    let (_, saved) = keep(&handle, &app, &store, &track, quality, true).await?;
+async fn offline_download(handle: tauri::AppHandle, app: State<'_, App>, track: Value, quality: Option<u64>) -> Result<(), String> {
+    let (_, saved) = keep(&handle, &app, &track, quality, true, true).await?;
     if saved { Ok(()) } else { Err("Не удалось сохранить: проверьте свободное место".into()) }
 }
 
@@ -518,9 +574,8 @@ fn bitrate(quality: Option<u64>) -> u64 {
 /// Gets a neighbouring track ready before it is asked for.
 #[tauri::command]
 async fn prefetch(handle: tauri::AppHandle, app: State<'_, App>, store: State<'_, Store>, track: Value, quality: Option<u64>) -> Result<(), String> {
-    let key = track["id"].as_str().map(str::to_string).unwrap_or_else(|| track["id"].to_string());
-    if !store.has(&key) {
-        keep(&handle, &app, &store, &track, quality, false).await?;
+    if !store.has(&track_key(&track)) {
+        keep(&handle, &app, &track, quality, false, true).await?;
     }
     Ok(())
 }
@@ -662,7 +717,7 @@ pub fn run() {
             if let Ok(old) = app.path().app_cache_dir() {
                 let _ = fs::remove_dir_all(old.join("ym-rs-audio"));
             }
-            app.manage(Store::new(app.path().app_data_dir()?.join("offline")));
+            app.manage(Store::new(app.path().app_data_dir()?.join("offline"))?);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![login, restore, search, likes, play, toggle, seek, volume, status, set_eq, media_state, custom_css, save_css, wave, wave_feedback, wave_settings, liked_ids, mark, playlists, playlist, album, artist, chart, lyrics, open_service, login_yandex, external_search, save_key, open_key_page, play_preview, offline_download, offline_list, offline_remove, offline_clear, offline_usage, offline_limit, youtube_search, import_playlist, prefetch, soundcloud_search, bar_color, beat, beat_reset, word_times])

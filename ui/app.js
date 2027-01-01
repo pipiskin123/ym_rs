@@ -425,7 +425,7 @@ const stored = (t) => ({
   ...(t.ext ? { ext: { service: t.ext.service, id: t.ext.id, link: t.ext.link, artist: t.ext.artist, title: t.ext.title } } : {}),
 });
 
-// Downloads a whole list, one track after another.
+// Downloads a whole list, a few tracks at a time. The app limits the load itself.
 let downloading = false;
 async function downloadAll(list, button) {
   if (downloading) { downloading = false; return; }
@@ -434,12 +434,17 @@ async function downloadAll(list, button) {
   let quality = 192;
   try { quality = Number(localStorage.getItem('audioQuality')) || 192; } catch {}
   let done = 0, failed = 0, last = '';
-  for (const t of list) {
-    if (!downloading) break;
-    button.textContent = `Остановить (${done + failed + 1} из ${list.length})`;
-    try { await invoke('offline_download', { track: stored(t), quality }); done++; }
-    catch (e) { failed++; last = String(e); }
-  }
+  const waiting = [...list];
+  const progress = () => { button.textContent = `Остановить (${done + failed} из ${list.length})`; };
+  progress();
+  await Promise.all([1, 2].map(async () => {
+    while (downloading && waiting.length) {
+      const t = waiting.shift();
+      try { await invoke('offline_download', { track: stored(t), quality }); done++; }
+      catch (e) { failed++; last = String(e); }
+      if (downloading) progress();
+    }
+  }));
   downloading = false;
   button.textContent = 'Скачать всё';
   say(`Скачано: ${done}${failed ? `, не получилось: ${failed} (${last})` : ''}`);
