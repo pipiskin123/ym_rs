@@ -10,9 +10,10 @@
   document.body.append(pet);
   // The figure is drawn small and stretched without smoothing, like on an old console.
   const canvas = document.createElement('canvas');
-  const VIEW = { width: 2.1, bottom: .85, top: 4.25 };
-  const SEAT = (VIEW.top - 1.55) / (VIEW.top - VIEW.bottom);
-  canvas.width = 132;
+  const VIEW = { width: 3.4, bottom: -.3, top: 3.75 };
+  // How far down the canvas the bottom of her pedestal is: that edge stands on the cover.
+  const SEAT = (VIEW.top + .22) / (VIEW.top - VIEW.bottom);
+  canvas.width = 180;
   canvas.height = Math.round(canvas.width * (VIEW.top - VIEW.bottom) / VIEW.width);
   const gl = canvas.getContext('webgl', { alpha: true, antialias: false });
   let draw = null;
@@ -108,27 +109,24 @@
     gaze.y += (aim.y - gaze.y) * ease;
     const beat = calm ? 0 : beatLevel;
     const swing = playing && !calm ? 1 : .25;
-    // A new track gets a wave of the hand.
-    if (queue[index] !== greeted) { greeted = queue[index]; hello = calm ? 0 : 1.6; }
+    // A new track gets a bow.
+    if (queue[index] !== greeted) { greeted = queue[index]; hello = calm ? 0 : 1.2; }
     hello = Math.max(hello - dt, 0);
-    const wave = Math.min(hello * 3, (1.6 - hello) * 3, 1) * (hello > 0);
+    const bow = Math.sin((hello / 1.2) * Math.PI) * (hello > 0);
 
     const sway = Math.sin(t * 2.2) * .05 * swing;
-    const body = multiply(move(0, 0, beat * .07), about(0, 0, 1.55, turn('z', gaze.x * .22), turn('y', sway), grow(1, 1, 1 + Math.sin(t * 2) * .008)));
-    const head = multiply(body, about(0, 0, 2.27, turn('z', gaze.x * .6), turn('x', gaze.y * .3 + beat * .14), turn('y', gaze.x * .08 - sway * 2)));
+    const still = move(0, 0, 0);
+    const body = multiply(move(0, 0, beat * .06), about(0, 0, 1.45, turn('z', gaze.x * .18), turn('y', sway), turn('x', bow * .2), grow(1, 1, 1 + Math.sin(t * 2) * .008)));
+    const head = multiply(body, about(0, 0, 2.45, turn('z', gaze.x * .55), turn('x', gaze.y * .25 + beat * .14 + bow * .25), turn('y', gaze.x * .08 - sway * 1.5)));
     const blink = t % 4.3 < .13 ? .15 : 1;
     const bones = {
-      body, head,
-      eyes: multiply(head, about(0, 0, 2.53, move(gaze.x * .03, -.004, -gaze.y * .025), grow(1, 1, blink))),
-      halo: multiply(move(0, 0, beat * .12 + Math.sin(t * 1.7) * .04), about(0, 0, 3.95, turn('y', -gaze.x * .12 + Math.sin(t * 1.3) * .06), turn('z', t * .5))),
-      belt: multiply(body, about(0, 0, 2, move(0, 0, Math.sin(t * 2.4) * .06), turn('x', Math.sin(t * 1.1) * .1), turn('z', -t * .9))),
-      armL: multiply(body, about(-.22, 0, 2.08, turn('x', Math.sin(t * 2.2) * .07 * swing))),
-      armR: multiply(body, about(.22, 0, 2.08, turn('y', -wave * (1.7 + Math.sin(t * 13) * .25)), turn('x', -Math.sin(t * 2.2) * .07 * swing))),
+      base: still, body, head,
+      eyes: multiply(head, about(0, 0, 2.69, move(gaze.x * .03, -.004, -gaze.y * .025), grow(1, 1, blink))),
+      halo: multiply(move(0, 0, beat * .1 + Math.sin(t * 1.7) * .04), about(0, 0, 3.55, turn('y', -gaze.x * .14 + Math.sin(t * 1.3) * .08), turn('z', t * .5))),
+      cord: multiply(body, about(-.23, -.3, 1.75, turn('y', Math.sin(t * 3.1) * .16 * swing), turn('x', -beat * .18))),
+      // One foot taps along while the music plays.
+      foot: playing && !calm ? about(.16, .05, .6, turn('x', -beat * .35)) : still,
     };
-    for (const [side, x, phase] of [['L', -.2, 0], ['R', .2, Math.PI]]) {
-      bones[`thigh${side}`] = about(x, 0, 1.55, turn('x', -1.45));
-      bones[`shin${side}`] = multiply(bones[`thigh${side}`], about(x, 0, 1.08, turn('x', 1.45 + Math.sin(t * 3.1 + phase) * .45 * swing - beat * .15)));
-    }
     draw(bones);
     const slow = calm || lite || (linux && !fullEffects) || document.body.classList.contains('low-power');
     timer = setTimeout(() => requestAnimationFrame(animate), slow ? 90 : 40);
@@ -154,14 +152,14 @@
     if (!$('settings').hidden || index < 0) return null;
     let rect;
     if (android) {
-      if (document.body.classList.contains('player-open')) return (rect = seen('#plCover')) && [rect, 150, rect.width * .04];
-      if (current === 'lyrics') return (rect = seen('#mini')) && [rect, 116, 90];
+      if (document.body.classList.contains('player-open')) return (rect = seen('#plCover')) && [rect, 140, rect.width * .04];
+      if (current === 'lyrics') return (rect = seen('#mini')) && [rect, 110, 88];
       if (current === 'wave' && (rect = seen('#waveCover img'))) return [rect, 112, -8];
-      return (rect = seen('#mini')) && [rect, 86, 92];
+      return (rect = seen('#mini')) && [rect, 84, 92];
     }
-    if (current === 'lyrics' && (rect = seen('.np-art'))) return [rect, 190, rect.width * .02];
+    if (current === 'lyrics' && (rect = seen('.np-art'))) return [rect, 180, rect.width * .02];
     if (current === 'wave' && (rect = seen('#waveCover img'))) return [rect, 140, -12];
-    return (rect = seen('#cover')) && [rect, 92, -6];
+    return (rect = seen('#cover')) && [rect, 90, -6];
   }
 
   function look() {
