@@ -163,6 +163,8 @@ async function play(i, remember = true) {
     paintSeek();
     say('');
     started = true;
+    // The notification must not wait for a timer: it also keeps the phone awake.
+    window.ymSync?.(true);
     fetchAhead();
     if (t.batch !== undefined) {
       $('waveTrack').replaceChildren(...trackInfo(t));
@@ -655,6 +657,14 @@ function extendWave() {
   })().finally(() => { extending = null; });
   return extending;
 }
+
+// Called by the app itself when a track is over, also with the screen off.
+window.ymEnded = () => {
+  if (!started || loading) return;
+  ended = true;
+  if (repeat === 'one') play(index);
+  else advance();
+};
 
 async function advance() {
   if (advancing) return;

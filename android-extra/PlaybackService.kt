@@ -150,9 +150,10 @@ class PlaybackService : Service() {
       .build()
     ServiceCompat.startForeground(this, 1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
 
-    // The processor is kept awake only while something plays.
+    // The processor is kept awake while something plays, and a little longer after that,
+    // so that the next track has time to load.
     wake?.let {
-      if (state.playing) it.acquire(20 * 60 * 1000L) else if (it.isHeld) it.release()
+      if (state.playing) it.acquire(20 * 60 * 1000L) else if (it.isHeld) it.acquire(2 * 60 * 1000L)
     }
   }
 

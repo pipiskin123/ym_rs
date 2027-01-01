@@ -3,10 +3,10 @@
   if (!android) return;
   let sent = '', sentAt = 0, sentPosition = 0;
 
-  setInterval(() => {
+  const sync = (justStarted) => {
     const t = queue[index];
     if (!t || loading || !started) return;
-    const playing = $('toggle').dataset.paused !== 'true';
+    const playing = justStarted === true || $('toggle').dataset.paused !== 'true';
     const position_ms = Math.round(getSmoothPosition() * 1000);
     const state = `${t.id}|${playing}`;
     // The system counts the time itself, so it hears only about changes and jumps.
@@ -23,7 +23,9 @@
       position: position_ms,
       playing,
     } }).catch(() => { sent = ''; });
-  }, 700);
+  };
+  setInterval(sync, 700);
+  window.ymSync = sync;
 
   // Called from Kotlin when a button outside the app is pressed.
   window.ymMedia = (action, value) => {

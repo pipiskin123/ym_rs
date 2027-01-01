@@ -10,10 +10,10 @@
   document.body.append(pet);
   // The figure is drawn small and stretched without smoothing, like on an old console.
   const canvas = document.createElement('canvas');
-  const VIEW = { width: 3.4, bottom: -.3, top: 3.75 };
-  // How far down the canvas the bottom of her pedestal is: that edge stands on the cover.
-  const SEAT = (VIEW.top + .22) / (VIEW.top - VIEW.bottom);
-  canvas.width = 180;
+  const VIEW = { width: 1.8, bottom: -1.08, top: 1.55 };
+  // How far down the canvas she sits: that line lies on the edge of the cover.
+  const SEAT = (VIEW.top + .13) / (VIEW.top - VIEW.bottom);
+  canvas.width = 198;
   canvas.height = Math.round(canvas.width * (VIEW.top - VIEW.bottom) / VIEW.width);
   const gl = canvas.getContext('webgl', { alpha: true, antialias: false });
   let draw = null;
@@ -37,13 +37,28 @@
   function build() {
     const program = gl.createProgram();
     for (const [type, source] of [
-      [gl.VERTEX_SHADER, `attribute vec3 p, n, k; uniform mat4 bone, view; varying vec3 colour;
+      // Each vertex follows up to four bones; a bone is three rows of its matrix.
+      [gl.VERTEX_SHADER, `attribute vec3 p, n; attribute vec2 uv; attribute vec4 j, w;
+        uniform vec4 rows[${PET_MODEL.bones.length * 3}]; uniform mat4 view;
+        varying vec2 at; varying float light;
         void main() {
-          vec3 normal = normalize((view * bone * vec4(n, 0.)).xyz);
-          colour = k * (.62 + .38 * abs(dot(normal, normalize(vec3(-.35, .45, .82)))));
-          gl_Position = view * bone * vec4(p, 1.);
+          vec4 x = vec4(0.), y = vec4(0.), z = vec4(0.);
+          for (int i = 0; i < 4; i++) {
+            int b = int(j[i]) * 3;
+            x += rows[b] * w[i]; y += rows[b + 1] * w[i]; z += rows[b + 2] * w[i];
+          }
+          vec4 v = vec4(p, 1.);
+          vec3 normal = normalize(vec3(dot(x.xyz, n), dot(y.xyz, n), dot(z.xyz, n)));
+          light = .8 + .35 * abs(dot(normal, normalize(vec3(-.35, .45, .82))));
+          at = uv;
+          gl_Position = view * vec4(dot(x, v), dot(y, v), dot(z, v), 1.);
         }`],
-      [gl.FRAGMENT_SHADER, 'precision mediump float; varying vec3 colour; void main() { gl_FragColor = vec4(colour, 1.); }'],
+      [gl.FRAGMENT_SHADER, `precision mediump float; uniform sampler2D skin; varying vec2 at; varying float light;
+        void main() {
+          vec4 colour = texture2D(skin, at);
+          if (colour.a < .5) discard;
+          gl_FragColor = vec4(colour.rgb * light, 1.);
+        }`],
     ]) {
       const shader = gl.createShader(type);
       gl.shaderSource(shader, source);
@@ -54,36 +69,52 @@
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
     gl.useProgram(program);
     gl.enable(gl.DEPTH_TEST);
-    const where = ['p', 'n', 'k'].map((name) => gl.getAttribLocation(program, name));
-    const parts = PET_MODEL.map(({ bone, color, v }) => {
-      const raw = new Int16Array(Uint8Array.from(atob(v), (c) => c.charCodeAt(0)).buffer);
-      const data = new Float32Array(raw.length * 3);
-      for (let t = 0; t < raw.length; t += 9) {
-        const q = Array.from(raw.subarray(t, t + 9), (x) => x / 1000);
-        const u = [q[3] - q[0], q[4] - q[1], q[5] - q[2]], w = [q[6] - q[0], q[7] - q[1], q[8] - q[2]];
-        const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
-        for (let i = 0; i < 3; i++) data.set([...q.slice(i * 3, i * 3 + 3), ...n, ...color.map((c) => c / 255)], (t + i * 3) * 3);
-      }
+    const layout = [['p', 3, 0], ['n', 3, 12], ['uv', 2, 24], ['j', 4, 32], ['w', 4, 48]]
+      .map(([name, size, offset]) => [gl.getAttribLocation(program, name), size, offset]);
+    const parts = PET_MODEL.meshes.map(({ texture, v }) => {
+      const data = new Float32Array(Uint8Array.from(atob(v), (c) => c.charCodeAt(0)).buffer);
       const buffer = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-      return { bone, buffer, count: raw.length / 3 };
+      const skin = gl.createTexture(), picture = new Image();
+      gl.bindTexture(gl.TEXTURE_2D, skin);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      picture.onload = () => {
+        gl.bindTexture(gl.TEXTURE_2D, skin);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, picture);
+        for (const side of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, side, gl.NEAREST);
+        wake();
+      };
+      picture.src = texture;
+      return { buffer, skin, count: data.length / 16 };
     });
-    const uniforms = { bone: gl.getUniformLocation(program, 'bone'), view: gl.getUniformLocation(program, 'view') };
+    const uniforms = { rows: gl.getUniformLocation(program, 'rows'), view: gl.getUniformLocation(program, 'view') };
 
-    // Looks a little from above, without perspective. The model has Z up and faces -Y.
+    // Looks a little from above, without perspective.
     const tilt = .17, c = Math.cos(tilt), s = Math.sin(tilt);
     const sx = 2 / VIEW.width, sy = 2 / (VIEW.top - VIEW.bottom), middle = (VIEW.top + VIEW.bottom) / 2;
-    const view = new Float32Array([sx, 0, 0, 0, 0, s * sy, c * .25, 0, 0, c * sy, -s * .25, 0, 0, -middle * c * sy, middle * s * .25, 1]);
+    const view = new Float32Array([sx, 0, 0, 0, 0, c * sy, -s * .3, 0, 0, -s * sy, -c * .3, 0, 0, -middle * c * sy, middle * s * .3, 1]);
+    const rows = new Float32Array(PET_MODEL.bones.length * 12);
 
-    return (bones) => {
+    // Takes a turn for some bones by name; each one carries the bones that hang from it.
+    return (turns, lift) => {
+      const moved = [];
+      PET_MODEL.bones.forEach((bone, i) => {
+        const up = bone.parent < 0 ? move(0, lift, 0) : moved[bone.parent];
+        moved[i] = turns[bone.name] ? multiply(up, about(...bone.at, ...turns[bone.name])) : up;
+        for (let r = 0; r < 3; r++) for (let k = 0; k < 4; k++) rows[i * 12 + r * 4 + k] = moved[i][k * 4 + r];
+      });
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.uniformMatrix4fv(uniforms.view, false, view);
+      gl.uniform4fv(uniforms.rows, rows);
       for (const part of parts) {
         gl.bindBuffer(gl.ARRAY_BUFFER, part.buffer);
-        where.forEach((at, i) => { gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 3, gl.FLOAT, false, 36, i * 12); });
-        gl.uniformMatrix4fv(uniforms.bone, false, bones[part.bone]);
+        gl.bindTexture(gl.TEXTURE_2D, part.skin);
+        for (const [where, size, offset] of layout) {
+          gl.enableVertexAttribArray(where);
+          gl.vertexAttribPointer(where, size, gl.FLOAT, false, 64, offset);
+        }
         gl.drawArrays(gl.TRIANGLES, 0, part.count);
       }
     };
@@ -109,25 +140,32 @@
     gaze.y += (aim.y - gaze.y) * ease;
     const beat = calm ? 0 : beatLevel;
     const swing = playing && !calm ? 1 : .25;
-    // A new track gets a bow.
-    if (queue[index] !== greeted) { greeted = queue[index]; hello = calm ? 0 : 1.2; }
+    if (queue[index] !== greeted) { greeted = queue[index]; hello = calm ? 0 : 1.6; }
     hello = Math.max(hello - dt, 0);
-    const bow = Math.sin((hello / 1.2) * Math.PI) * (hello > 0);
+    // A new track gets a wave of the hand.
+    const wave = Math.max(Math.min(hello * 3, (1.6 - hello) * 3, 1), 0);
+    const bow = 0;
 
-    const sway = Math.sin(t * 2.2) * .05 * swing;
-    const still = move(0, 0, 0);
-    const body = multiply(move(0, 0, beat * .06), about(0, 0, 1.45, turn('z', gaze.x * .18), turn('y', sway), turn('x', bow * .2), grow(1, 1, 1 + Math.sin(t * 2) * .008)));
-    const head = multiply(body, about(0, 0, 2.45, turn('z', gaze.x * .55), turn('x', gaze.y * .25 + beat * .14 + bow * .25), turn('y', gaze.x * .08 - sway * 1.5)));
-    const blink = t % 4.3 < .13 ? .15 : 1;
-    const bones = {
-      base: still, body, head,
-      eyes: multiply(head, about(0, 0, 2.69, move(gaze.x * .03, -.004, -gaze.y * .025), grow(1, 1, blink))),
-      halo: multiply(move(0, 0, beat * .1 + Math.sin(t * 1.7) * .04), about(0, 0, 3.55, turn('y', -gaze.x * .14 + Math.sin(t * 1.3) * .08), turn('z', t * .5))),
-      cord: multiply(body, about(-.23, -.3, 1.75, turn('y', Math.sin(t * 3.1) * .16 * swing), turn('x', -beat * .18))),
-      // One foot taps along while the music plays.
-      foot: playing && !calm ? about(.16, .05, .6, turn('x', -beat * .35)) : still,
+    const sway = Math.sin(t * 2.2) * .045 * swing;
+    const turns = {
+      // Hips, back, neck and head. She turns towards the word being sung.
+      'Bone': [turn('z', sway * .5)],
+      'Bone.003': [turn('y', gaze.x * .2), turn('z', -sway), turn('x', Math.sin(t * 2) * .012 + bow * .22)],
+      'Bone.001': [turn('y', gaze.x * .25), turn('x', gaze.y * .1 + beat * .05)],
+      'Bone.002': [turn('y', gaze.x * .35), turn('x', gaze.y * .18 + beat * .12 + bow * .2), turn('z', -gaze.x * .08 + Math.sin(t * 1.1) * .03)],
+      // Arms hang down to her sides and move a little.
+      'Bone.005.L': [turn('z', -.28), turn('x', -.2 + Math.sin(t * 2.2) * .05 * swing)],
+      'Bone.006.L': [turn('x', -.35 - beat * .08)],
+      'Bone.005.R': [turn('z', .28 - wave * 1.75), turn('x', -.2 * (1 - wave) - Math.sin(t * 2.2) * .05 * swing)],
+      'Bone.006.R': [turn('x', -.35 * (1 - wave) + beat * .05), turn('z', -wave * (.7 + Math.sin(t * 13) * .35))],
     };
-    draw(bones);
+    for (const [side, out, phase] of [['L', 1, 0], ['R', -1, Math.PI]]) {
+      // Sitting: thighs forward, shins hang over the edge and swing.
+      turns[`Bone.004.${side}.001`] = [turn('y', out * .06), turn('x', -1.5)];
+      turns[`Bone.004.${side}.004`] = [turn('x', 1.42 + Math.sin(t * 3.1 + phase) * .42 * swing - beat * .14)];
+      turns[`Bone.004.${side}.002`] = [turn('x', Math.sin(t * 3.1 + phase - .7) * .16 * swing)];
+    }
+    draw(turns, beat * .035);
     const slow = calm || lite || (linux && !fullEffects) || document.body.classList.contains('low-power');
     timer = setTimeout(() => requestAnimationFrame(animate), slow ? 90 : 40);
   }

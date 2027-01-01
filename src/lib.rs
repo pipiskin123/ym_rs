@@ -620,6 +620,26 @@ fn save_css(css: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// With the screen off Android slows the page's timers down to almost nothing, so the
+/// next track would never start. This thread tells the page that the track is over.
+#[cfg(target_os = "android")]
+fn watch_end(handle: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let mut waited = 0u32;
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let finished = handle.try_state::<Player>().is_some_and(|p| p.status().2);
+            waited = if finished { waited + 1 } else { 0 };
+            // Again every few seconds, in case the first call found the page busy.
+            if waited % 8 == 1 {
+                if let Some(page) = handle.get_webview_window("main") {
+                    let _ = page.eval("window.ymEnded && ymEnded()");
+                }
+            }
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -636,6 +656,8 @@ pub fn run() {
             }
             // On Android the audio output is available only after the app has started.
             app.manage(Player::new()?);
+            #[cfg(target_os = "android")]
+            watch_end(app.handle().clone());
             // Versions up to 0.6 kept a few tracks here.
             if let Ok(old) = app.path().app_cache_dir() {
                 let _ = fs::remove_dir_all(old.join("ym-rs-audio"));
