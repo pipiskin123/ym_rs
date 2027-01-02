@@ -5,7 +5,7 @@ use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard, Semaphore, SemaphorePerm
 
 /// All downloads together, and how many of them may be ones nobody is waiting for.
 const TOTAL: usize = 3;
-const BACKGROUND: usize = 2;
+const BACKGROUND: usize = if cfg!(target_os = "android") { 1 } else { 2 };
 
 pub struct Gate {
     /// One download per track: whoever asks second waits and takes it from the disk.

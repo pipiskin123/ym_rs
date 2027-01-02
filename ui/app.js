@@ -566,10 +566,16 @@ function importedMatches(text) {
 
 // One search over every service that needs no key. Each answer appears as soon as it arrives.
 const SOURCES = [['all', 'Все'], ['yandex', 'Яндекс'], ['youtube', 'YouTube'], ['soundcloud', 'SoundCloud'], ['deezer', 'Deezer'], ['apple', 'Apple Music'], ['audius', 'Audius']];
+// A service that hangs is reported as silent instead of "searching" for ever.
+const inTime = (answer) => new Promise((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error('timeout')), 40000);
+  answer.then(resolve, reject).finally(() => clearTimeout(timer));
+});
+
 const ASK = {
   yandex: (query) => invoke('search', { text: query }),
-  youtube: (query) => invoke('youtube_search', { query }),
-  soundcloud: (query) => invoke('soundcloud_search', { query }),
+  youtube: (query) => inTime(invoke('youtube_search', { query })),
+  soundcloud: (query) => inTime(invoke('soundcloud_search', { query })),
   deezer: (query) => invoke('external_search', { service: 'deezer', query }),
   apple: (query) => invoke('external_search', { service: 'apple', query }),
   audius: (query) => invoke('external_search', { service: 'audius', query }),

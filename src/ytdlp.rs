@@ -114,12 +114,21 @@ pub fn audio(target: &str) -> Result<Vec<u8>, String> {
     download(target)
 }
 
+/// SoundCloud also offers the whole file, which is much quicker than its stream of pieces.
+fn formats(target: &str) -> String {
+    if target.starts_with("https://soundcloud.com/") {
+        format!("bestaudio[protocol^=http][ext=mp3]/{FORMATS}")
+    } else {
+        FORMATS.to_string()
+    }
+}
+
 fn download(target: &str) -> Result<Vec<u8>, String> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let dir = TEMP.get().cloned().unwrap_or_else(std::env::temp_dir).join(format!("ym-rs-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
     std::fs::create_dir(&dir).map_err(|e| e.to_string())?;
     let template = dir.join("a.%(ext)s");
-    let result = run(&["-N", "4", "--max-filesize", "150M", "-f", FORMATS, "-x", "--audio-format", "best",
+    let result = run(&["-N", "4", "--max-filesize", "150M", "-f", &formats(target), "-x", "--audio-format", "best",
         "--no-simulate", "--print", "after_move:filepath", "-o", &template.to_string_lossy(), "--", target])
         .and_then(|_| ["m4a", "mp3"].iter().find_map(|ext| std::fs::read(dir.join(format!("a.{ext}"))).ok())
             .ok_or_else(|| "Не удалось получить звук: проверьте, что установлен ffmpeg".to_string()));
@@ -127,18 +136,32 @@ fn download(target: &str) -> Result<Vec<u8>, String> {
     result
 }
 
-/// Each result is read in full, as SoundCloud's quick list carries no names.
+/// The quick list takes one request. Older yt-dlp versions put no names in it; then each
+/// result is opened, which is many times slower.
 pub fn soundcloud(query: &str) -> Result<Vec<Value>, String> {
-    let out = run(&["--ignore-no-formats-error", "-J", "--", &format!("scsearch8:{query}")])?;
-    let body: Value = serde_json::from_slice(&out).map_err(|e| e.to_string())?;
-    Ok(soundcloud_items(&body))
+    let search = format!("scsearch8:{query}");
+    let read = |how: &[&str]| -> Result<Vec<Value>, String> {
+        let args: Vec<&str> = how.iter().copied().chain(["-J", "--", &search]).collect();
+        let body: Value = serde_json::from_slice(&run(&args)?).map_err(|e| e.to_string())?;
+        Ok(soundcloud_items(&body))
+    };
+    let quick = read(&["--flat-playlist"])?;
+    if !quick.is_empty() {
+        return Ok(quick);
+    }
+    read(&["--ignore-no-formats-error"])
 }
 
 fn soundcloud_items(body: &Value) -> Vec<Value> {
     body["entries"].as_array().into_iter().flatten().filter_map(|t| {
         let link = t["webpage_url"].as_str()?;
+        t["title"].as_str()?;
+        // The quick list has every size of the cover; a middle one is enough.
+        let cover = t["thumbnails"].as_array()
+            .and_then(|all| all.iter().find(|c| c["id"] == "t300x300").or_else(|| all.last()))
+            .map_or(&t["thumbnail"], |c| &c["url"]);
         Some(json!({ "link": link, "title": t["title"], "artist": t["uploader"],
-            "seconds": t["duration"].as_f64().unwrap_or(0.0) as u64, "cover": t["thumbnail"] }))
+            "seconds": t["duration"].as_f64().unwrap_or(0.0) as u64, "cover": cover }))
     }).collect()
 }
 
